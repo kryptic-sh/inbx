@@ -22,6 +22,13 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
+- **CI verdict owed for 5413dfd (the shared-actions migration).** (2026-12-13,
+  run 49103190182.) At the wrap-up every check job had passed except
+  `cargo-deny` (red from the advisories in the entry below, expected), and
+  `rehearse-release` was still running; read its result. Then try a
+  `cargo update` slice as for hodl to clear the advisories that have
+  semver-compatible fixes (`serde_json`, `url`, `curve25519-dalek`, perhaps
+  `lettre`), and take the rest to the owner.
 - **Unverified until the next tag: the release jobs now use the shared
   actions.** `alpine` (`alpine-apk`), the tag and changelog check in `preflight`
   and the notes in `github-release` call `kryptic-sh/actions` at `v0.3.0`;
