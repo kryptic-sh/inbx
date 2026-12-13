@@ -22,6 +22,40 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
+- **Unverified until the next tag: the release jobs now use the shared
+  actions.** `alpine` (`alpine-apk`), the tag and changelog check in `preflight`
+  and the notes in `github-release` call `kryptic-sh/actions` at `v0.3.0`;
+  `rehearse-release` runs the `github-release` and `alpine-apk` dry runs on
+  every push to `main` once `fmt`, `clippy`, `machete` and `test` pass, and the
+  `deny` and `machete` check jobs call the shared actions. Only a tag run proves
+  the Alpine job (it builds the `.apk` and uploads it) and the order of the
+  release jobs, and tags cannot be moved. The next release is the proof, checked
+  by hand (the `.apk` is on the release, the notes are the changelog section)
+  until a `release-verify` action exists.
+- **Move the rest of the release jobs onto shared actions.** `aur-bin` and
+  `brew-tap` still carry their own steps because their actions do not exist yet;
+  migrate each when it is tagged in `kryptic-sh/actions`. `deny` and `machete`
+  use the shared actions at their pinned versions (cargo-deny 0.22.3,
+  cargo-machete 0.10.1): `deny.toml` parses on 0.22.3 (bans, licenses and
+  sources pass), and cargo-machete 0.10.1 already ran in CI, so that swap is the
+  same command at the same version. inbx's crates are not published to
+  crates.io, so there is no `crates-publish` job.
+- **The check jobs use toolchain `stable`, not `rust-toolchain.toml`'s 1.95.0.**
+  `setup-rust-toolchain` overrides the file in `fmt`, `clippy`, `machete`,
+  `test` and now `deny`. A shared rust-setup action is planned, not yet tagged
+  in `kryptic-sh/actions`; once it exists it can make them follow
+  `rust-toolchain.toml`.
+- **The `deny` job is red, and the release now needs it.** Checked 2026-12-13
+  against cargo-deny 0.22.3, the version the `cargo-deny` action pins, with a
+  fresh advisory database: `cargo deny --all-features check` fails advisories
+  only, with 16 errors. `lettre` 0.11.23: RUSTSEC-2026-0560 to 0565 and 0665 to
+  0669; `url`: RUSTSEC-2026-0592; `curve25519-dalek`: RUSTSEC-2026-0620;
+  `serde_json`: RUSTSEC-2026-0649, 0650 and 0659. (cargo-deny 0.19.7 reports
+  `chrono`'s RUSTSEC-2026-0543 as well; 0.22.3 only reports unmaintained crates
+  that are direct dependencies, so it does not fire.) `build` and everything
+  after it need `deny`, so no tag release can go out until these are fixed or
+  deliberately ignored in `deny.toml`. Needs the owner's call per advisory; not
+  started.
 - **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
   kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
   runs cargo-deny (`.github/workflows/ci.yml`) but has no cargo-audit job. lyr's

@@ -378,7 +378,8 @@ Shipped, all driven by the tag-gated jobs in `.github/workflows/ci.yml`:
   `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`,
   `x86_64-pc-windows-msvc`, `aarch64-apple-darwin`.
 - Arch AUR `inbx-bin` (`pkg/aur/PKGBUILD-bin.in`).
-- Alpine `.apk` (`pkg/alpine/APKBUILD.in`), built from the musl tarball.
+- Alpine `.apk`, built from the musl tarball by `kryptic-sh/actions`
+  `alpine-apk`.
 - Homebrew tap `kryptic-sh/tap/inbx` (`pkg/homebrew/inbx.rb.in`).
 
 Not shipped:

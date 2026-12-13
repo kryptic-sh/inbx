@@ -47,9 +47,22 @@ patch bumps.
   #36.
 - Pinned `mlugg/setup-zig` to zig 0.15.1 to skip `build.zig.zon` lookup and fix
   post-step CI noise.
+- The GitHub release notes are the changelog's section for the tag, replacing
+  GitHub's generated notes, and a tag whose version does not match `Cargo.toml`
+  or whose changelog section is missing now fails before anything is published.
+  The release jobs wait for every check job (`fmt`, `clippy`, `deny`, `machete`
+  and `test`), not only `test`, and the AUR, Homebrew and Alpine jobs run only
+  after the release notes succeed. A `workflow_dispatch` from a branch builds
+  but uploads and publishes nothing.
 
 ### Fixed
 
+- The Alpine `.apk` release package no longer depends on an unpinned
+  `alpine:latest`, whose abuild 3.18 moved its signing keys and packages. It is
+  now built by the shared `alpine-apk` action in a pinned Alpine image and
+  installs the same files (`/usr/bin/inbx`, `/usr/bin/inbx-sync`, the licence
+  and the README). A prerelease tag (`v1.2.3-rc1`) does not build an `.apk`, as
+  an Alpine package version cannot hold a hyphen.
 - **The Homebrew formula loads on Homebrew 7.** Homebrew now loads every formula
   in a tap for each OS and architecture when it taps it, and this one only had
   its URLs under `on_macos`, so `brew tap kryptic-sh/tap` failed with "invalid
