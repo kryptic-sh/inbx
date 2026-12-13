@@ -138,6 +138,22 @@ whose inputs changed, judged from the PR's changed files. Not started.
   ignore. -0441 marks `pin-utils` unmaintained, no vulnerability; it comes only
   through `async-imap`, whose latest release, 0.12.0, still depends on it.
 
+- **`tls.rs` carries `#[allow(deprecated)]` for rustls's ring provider.**
+  (2026-12-13.) rustls 0.23.48 deprecated
+  `rustls::crypto::ring::default_provider()` because it has no post-quantum key
+  exchange, and 0.23.49 deprecates `ClientConfig::builder()`, which
+  `-D warnings` turns into an error. The `CLIENT_CONFIG` static in
+  `crates/inbx-net/src/tls.rs` now calls `builder_with_provider` with the ring
+  provider under a narrow `#[allow(deprecated)]`; ring is the only provider inbx
+  builds with. Options: move to `aws-lc-rs` (a C build and a provider change
+  across the features of `lettre`, `reqwest`, `tokio-rustls` and sqlx's
+  `runtime-tokio-rustls`, since sqlx-core picks aws-lc when that feature is on;
+  the owner's call), or take rustls 0.24 or another provider, since upstream
+  deprecated ring on purpose, and drop the `allow`. Verified: clippy and tests
+  for `inbx-net` pass. `lettre` and `reqwest` use the process default or fall
+  back to ring, sqlx uses ring explicitly, and hyper-rustls's `builder()`
+  resolves ring from crate features; with aws-lc absent, none can hit rustls's
+  ambiguous-provider panic.
 - **Unused entries remain in `Cargo.lock`.** `secret-service` 4.0.0, `zbus`
   4.4.0 and `zvariant` 4.2.0 (with their `zbus_*`/`zvariant_*` helpers) are in
   the lockfile but nothing in the build graph uses them (checked with
