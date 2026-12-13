@@ -107,6 +107,11 @@ patch bumps.
 
 ### Security
 
+- Updated dependencies to clear cargo-deny advisories: `lettre` 0.11.23 to
+  0.11.26 (RUSTSEC-2026-0560 to 0565 and 0665 to 0669), `url` 2.5.8 to 2.5.9
+  (RUSTSEC-2026-0592) and `serde_json` 1.0.154 to 1.0.157 (RUSTSEC-2026-0649,
+  0650 and 0659). `notify-rust` 4.18.2 to 4.19.0 moves to `zbus` 6, so the
+  RUSTSEC-2026-0370 to 0372 ignores are gone from `deny.toml`.
 - Bumped `ammonia` to 4.2.5 (RUSTSEC-2026-0533) — the HTML sanitizer used by
   `inbx-render` no longer lets mutation XSS through by combining embedded SVG
   and MathML.

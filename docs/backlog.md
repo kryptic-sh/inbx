@@ -22,13 +22,6 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
-- **CI verdict owed for 5413dfd (the shared-actions migration).** (2026-12-13,
-  run 49103190182.) At the wrap-up every check job had passed except
-  `cargo-deny` (red from the advisories in the entry below, expected), and
-  `rehearse-release` was still running; read its result. Then try a
-  `cargo update` slice as for hodl to clear the advisories that have
-  semver-compatible fixes (`serde_json`, `url`, `curve25519-dalek`, perhaps
-  `lettre`), and take the rest to the owner.
 - **Unverified until the next tag: the release jobs now use the shared
   actions.** `alpine` (`alpine-apk`), the tag and changelog check in `preflight`
   and the notes in `github-release` call `kryptic-sh/actions` at `v0.3.0`;
@@ -52,17 +45,21 @@ whose inputs changed, judged from the PR's changed files. Not started.
   `test` and now `deny`. A shared rust-setup action is planned, not yet tagged
   in `kryptic-sh/actions`; once it exists it can make them follow
   `rust-toolchain.toml`.
-- **The `deny` job is red, and the release now needs it.** Checked 2026-12-13
-  against cargo-deny 0.22.3, the version the `cargo-deny` action pins, with a
-  fresh advisory database: `cargo deny --all-features check` fails advisories
-  only, with 16 errors. `lettre` 0.11.23: RUSTSEC-2026-0560 to 0565 and 0665 to
-  0669; `url`: RUSTSEC-2026-0592; `curve25519-dalek`: RUSTSEC-2026-0620;
-  `serde_json`: RUSTSEC-2026-0649, 0650 and 0659. (cargo-deny 0.19.7 reports
-  `chrono`'s RUSTSEC-2026-0543 as well; 0.22.3 only reports unmaintained crates
-  that are direct dependencies, so it does not fire.) `build` and everything
-  after it need `deny`, so no tag release can go out until these are fixed or
-  deliberately ignored in `deny.toml`. Needs the owner's call per advisory; not
-  started.
+- **The `deny` job is red on one advisory, and the release needs it.** Checked
+  2026-12-13 against cargo-deny 0.22.3 after a `cargo update`:
+  `cargo deny --all-features check` fails advisories only, with
+  RUSTSEC-2026-0620 in `curve25519-dalek` 4.1.3 (AVX-512 backend scalar
+  multiplication bug). The patched version is 5.1.0, which `ed25519-dalek` 2.2.0
+  and `x25519-dalek` 2.0.1 (both `^4`) and `pgp` 0.19.0 (`^4.1.3`) preclude, so
+  it waits on a `pgp` release on the dalek 5 line. 4.0 to 4.1.3 picks the
+  AVX-512 backend at runtime when built with any nightly rustc and run on an
+  x86_64 CPU with avx512ifma and avx512vl; inbx and its CI build on stable
+  (rust-toolchain 1.95.0, CI `stable`), so its own builds are not affected, but
+  a nightly build from source would be. Impact: wrong scalar multiplication on
+  attacker-chosen points; x25519 is unaffected; in the worst case ed25519
+  rejects a valid signature. The owner can ignore it in `deny.toml` with that
+  reason until `pgp` moves. `build` and everything after it need `deny`, so no
+  tag release can go out until then.
 - **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
   kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
   runs cargo-deny (`.github/workflows/ci.yml`) but has no cargo-audit job. lyr's
@@ -141,12 +138,13 @@ whose inputs changed, judged from the PR's changed files. Not started.
   ignore. -0441 marks `pin-utils` unmaintained, no vulnerability; it comes only
   through `async-imap`, whose latest release, 0.12.0, still depends on it.
 
-- **`deny.toml` ignores RUSTSEC-2026-0370, -0371 and -0372 for now.** They flag
-  `zvariant`, `zbus_names` and `zvariant_derive` as unmaintained, because zbus 6
-  merged them in; none is a vulnerability. inbx gets them only through
-  `notify-rust` (used by `inbx` and `inbx-sync` for desktop notifications),
-  whose latest release, 4.18.2, still requires `zbus ^5`. Once a `notify-rust`
-  release moves to zbus 6, update it and drop the three ignores.
+- **Unused entries remain in `Cargo.lock`.** `secret-service` 4.0.0, `zbus`
+  4.4.0 and `zvariant` 4.2.0 (with their `zbus_*`/`zvariant_*` helpers) are in
+  the lockfile but nothing in the build graph uses them (checked with
+  `cargo tree -i`). They come from keyring 3.6.3's `crypto-rust` feature, which
+  names `secret-service?/crypto-rust` (a weak dependency feature). Cargo's
+  lockfile keeps the optional `secret-service` dependency anyway, though nothing
+  activates it, so they stay until keyring drops that feature.
 
 ## Coverage gaps
 
