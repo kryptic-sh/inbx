@@ -65,18 +65,22 @@ whose inputs changed, judged from the PR's changed files. Not started.
   has a wrong scalar multiplication in its AVX-512 backend. 4.0 to 4.1.3 selects
   it at runtime only on nightly rustc and an x86_64 CPU with avx512ifma and
   avx512vl; 4.2.0 (yanked) needs an explicit
-  `--cfg curve25519_dalek_backend="unstable_avx512"`. The patched version is
-  5.1.0. The chain is `curve25519-dalek` 4.1.3 <- `ed25519-dalek` 2.2.0 (and
-  `x25519-dalek` 2.0.1) <- `pgp` 0.19.0, which also depends on
-  `curve25519-dalek` `^4.1.3` directly; the newest `pgp` on crates.io (0.22.1,
-  checked 2026-12-14) is still on dalek 4. inbx's own and CI builds use stable
-  (rust-toolchain 1.95.0, CI `stable`), so they never compile the backend in; a
-  nightly build from source, or `--cfg nightly`, would. Impact: wrong scalar
-  multiplication on attacker-chosen points; x25519 is unaffected; in the worst
-  case ed25519 rejects a valid signature. The owner decided to ignore it. **Drop
-  the ignore** once a `pgp` release allows `curve25519-dalek` 5.1 or later: bump
-  `pgp`, confirm `cargo tree -i curve25519-dalek` shows 5.1+, and remove the
-  entry from `deny.toml`.
+  `--cfg curve25519_dalek_backend="unstable_avx512"`. Patched in 5.1.0 and
+  later; 5.0.0 is still affected. The chain is `curve25519-dalek` 4.1.3 <-
+  `ed25519-dalek` 2.2.0 (and `x25519-dalek` 2.0.1) <- `pgp` 0.19.0, which also
+  depends on `curve25519-dalek` `^4.1.3` directly; the newest `pgp` on crates.io
+  (0.22.1, checked 2026-12-14) is still on dalek 4. inbx's own and CI builds use
+  stable (rust-toolchain 1.95.0, CI `stable`), so they never compile the backend
+  in. Only a nightly rustc would, or a stable one given both `RUSTC_BOOTSTRAP=1`
+  and `--cfg nightly`: dalek's build script sets `cfg(nightly)` from the channel
+  `rustc -vV` reports, which `RUSTC_BOOTSTRAP` does not change, and `src/lib.rs`
+  enables nightly-only features under it, so `--cfg nightly` alone fails to
+  compile on stable. Impact: wrong scalar multiplication on attacker-chosen
+  points; x25519 is unaffected; in the worst case ed25519 rejects a valid
+  signature. The owner decided to ignore it. **Drop the ignore** once a `pgp`
+  release allows `curve25519-dalek` 5.1.0 or later: bump `pgp`, confirm
+  `cargo tree -i curve25519-dalek` shows 5.1.0 or later, and remove the entry
+  from `deny.toml`.
 - **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
   kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
   runs cargo-deny (`.github/workflows/ci.yml`) but has no cargo-audit job. lyr's
