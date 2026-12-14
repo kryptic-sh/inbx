@@ -32,6 +32,14 @@ patch bumps.
 
 ### Changed
 
+- Release: the AUR (`inbx-bin`) and Homebrew jobs render and push their package
+  files through the shared `aur-bin` and `brew-tap` actions of
+  `kryptic-sh/actions`, and every shared action is pinned to `v0.6.0`. The
+  `pkg/aur/PKGBUILD-bin.in` and `pkg/homebrew/inbx.rb.in` templates are gone:
+  the actions generate the same files, and check them against the release
+  (checksums, asset names, `brew style`) before pushing. Prerelease tags skip
+  both jobs. `rehearse-release` dry-runs both on `main` once the current
+  version's release exists.
 - Updated the `hjkl-*` crates to 0.43.4 together (`hjkl-engine`, `hjkl-editor`,
   `hjkl-form` and `hjkl-picker` from 0.3, `hjkl-bonsai` from 0.5,
   `hjkl-clipboard` from 0.5, `hjkl-config` and `hjkl-splash` from 0.2) and

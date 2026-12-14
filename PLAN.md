@@ -79,7 +79,7 @@ inbx/
 ├── SECURITY.md
 ├── PLAN.md
 ├── docs/                      # threat-model.md, perf-budgets.md
-├── pkg/                       # alpine/ aur/ homebrew/ package templates
+├── pkg/                       # aur/ LICENSE and .gitignore for the AUR repo
 └── .github/workflows/         # ci.yml (build + test + release, one file)
 ```
 
@@ -377,10 +377,12 @@ Shipped, all driven by the tag-gated jobs in `.github/workflows/ci.yml`:
 - Prebuilt archives + sha256 sidecars on the GitHub release for
   `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`,
   `x86_64-pc-windows-msvc`, `aarch64-apple-darwin`.
-- Arch AUR `inbx-bin` (`pkg/aur/PKGBUILD-bin.in`).
+- Arch AUR `inbx-bin`, rendered and pushed by the shared `aur-bin` action
+  (generated mode).
 - Alpine `.apk`, built from the musl tarball by `kryptic-sh/actions`
   `alpine-apk`.
-- Homebrew tap `kryptic-sh/tap/inbx` (`pkg/homebrew/inbx.rb.in`).
+- Homebrew tap `kryptic-sh/tap/inbx`, rendered and pushed by the shared
+  `brew-tap` action (generated mode).
 
 Not shipped:
 

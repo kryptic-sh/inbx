@@ -22,24 +22,40 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
-- **Unverified until the next tag: the release jobs now use the shared
-  actions.** `alpine` (`alpine-apk`), the tag and changelog check in `preflight`
-  and the notes in `github-release` call `kryptic-sh/actions` at `v0.3.0`;
-  `rehearse-release` runs the `github-release` and `alpine-apk` dry runs on
-  every push to `main` once `fmt`, `clippy`, `machete` and `test` pass, and the
-  `deny` and `machete` check jobs call the shared actions. Only a tag run proves
-  the Alpine job (it builds the `.apk` and uploads it) and the order of the
-  release jobs, and tags cannot be moved. The next release is the proof, checked
-  by hand (the `.apk` is on the release, the notes are the changelog section)
-  until a `release-verify` action exists.
-- **Move the rest of the release jobs onto shared actions.** `aur-bin` and
-  `brew-tap` still carry their own steps because their actions do not exist yet;
-  migrate each when it is tagged in `kryptic-sh/actions`. `deny` and `machete`
-  use the shared actions at their pinned versions (cargo-deny 0.22.3,
-  cargo-machete 0.10.1): `deny.toml` parses on 0.22.3 (bans, licenses and
-  sources pass), and cargo-machete 0.10.1 already ran in CI, so that swap is the
-  same command at the same version. inbx's crates are not published to
-  crates.io, so there is no `crates-publish` job.
+- **Unverified until the next tag: the release jobs use the shared actions.**
+  `alpine` (`alpine-apk`), `aur-bin`, `brew-tap`, the tag and changelog check in
+  `preflight` and the notes in `github-release` call `kryptic-sh/actions` at
+  `v0.6.0`, and so do the `deny` and `machete` check jobs. `rehearse-release`
+  runs the `github-release` and `alpine-apk` dry runs on every push to `main`
+  once `fmt`, `clippy`, `machete` and `test` pass; its `aur-bin` and `brew-tap`
+  dry runs run whenever the current version's release exists (the bump commit's
+  own run, before its tag, skips them). Only a tag run proves the first real
+  publish through `aur-bin` and `brew-tap`, the Alpine job (it builds the `.apk`
+  and uploads it) and the order of the release jobs, and tags cannot be moved.
+  The next release is the proof, checked by hand (the `.apk` is on the release,
+  the notes are the changelog section, the AUR and tap commits landed) until a
+  `release-verify` action exists.
+- **The `deny` and `machete` jobs use the shared actions at their default
+  versions** (cargo-deny 0.22.3, cargo-machete 0.10.1): `deny.toml` parses on
+  0.22.3 (bans, licenses and sources pass), and cargo-machete 0.10.1 already ran
+  in CI, so that swap is the same command at the same version.
+- **Considered and declined: a `crates-publish` job.** inbx's crates are not
+  published to crates.io, so there is nothing for it to publish.
+- **Move `AUR_SSH_KEY` and `BREW_SSH_KEY` into the `release` environment.**
+  Today both are org-level secrets visible to inbx and the `release` environment
+  holds no secrets of its own (checked through the API, names only). The
+  `aur-bin` and `brew-tap` jobs already read them as `secrets.<NAME>` inside
+  that environment, so moving them needs no workflow change. The owner sets
+  them.
+- **No verdict job, and no `scoop-bucket` job.** inbx has no job that gives the
+  tag run one verdict (the other repos' `tag-release-status`, from the
+  `ci-verdict` action), so a skipped or red release job does not fail a named
+  check. The release does publish a Windows zip, but no `scoop-bucket` job
+  exists yet; adding one is the owner's call.
+- **The Homebrew formula installs only `inbx`.** The old template did, and the
+  generated one keeps it (the action's default `binaries`), while the AUR
+  package installs `inbx` and `inbx-sync`. Whether the tap should install
+  `inbx-sync` too is the owner's call.
 - **The check jobs use toolchain `stable`, not `rust-toolchain.toml`'s 1.95.0.**
   `setup-rust-toolchain` overrides the file in `fmt`, `clippy`, `machete`,
   `test` and now `deny`. A shared rust-setup action is planned, not yet tagged
