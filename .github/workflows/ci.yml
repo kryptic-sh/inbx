@@ -70,7 +70,7 @@ jobs:
           toolchain: stable
           cache: false
       - run: rustup update --no-self-update stable
-      - uses: kryptic-sh/actions/cargo-deny@v0.6.0
+      - uses: kryptic-sh/actions/cargo-deny@v0.6.4
 
   machete:
     name: cargo-machete
@@ -82,7 +82,7 @@ jobs:
           toolchain: stable
           cache: false
       - run: rustup update --no-self-update stable
-      - uses: kryptic-sh/actions/machete@v0.6.0
+      - uses: kryptic-sh/actions/machete@v0.6.4
 
   test:
     name: test ${{ matrix.os }}
@@ -139,7 +139,7 @@ jobs:
             exit 1
           fi
       - if: startsWith(github.ref, 'refs/tags/v')
-        uses: kryptic-sh/actions/github-release@v0.6.0
+        uses: kryptic-sh/actions/github-release@v0.6.4
         with:
           dry-run: "true"
 
@@ -311,7 +311,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: kryptic-sh/actions/aur-bin@v0.6.0
+      - uses: kryptic-sh/actions/aur-bin@v0.6.4
         with:
           ssh-key: ${{ secrets.AUR_SSH_KEY }}
           description: ${{ env.APK_DESCRIPTION }} (binary release)
@@ -336,7 +336,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: kryptic-sh/actions/alpine-apk@v0.6.0
+      - uses: kryptic-sh/actions/alpine-apk@v0.6.4
         with:
           description: ${{ env.APK_DESCRIPTION }}
           url: ${{ env.APK_URL }}
@@ -359,7 +359,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: kryptic-sh/actions/brew-tap@v0.6.0
+      - uses: kryptic-sh/actions/brew-tap@v0.6.4
         with:
           ssh-key: ${{ secrets.BREW_SSH_KEY }}
           description: ${{ env.BREW_DESCRIPTION }}
@@ -387,7 +387,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: kryptic-sh/actions/github-release@v0.6.0
+      - uses: kryptic-sh/actions/github-release@v0.6.4
 
   # Rehearses the release on every push to main: the changelog must hold the
   # section for the workspace's current version, and alpine-apk must build a
@@ -414,7 +414,7 @@ jobs:
           version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: kryptic-sh/actions/github-release@v0.6.0
+      - uses: kryptic-sh/actions/github-release@v0.6.4
         with:
           tag: ${{ steps.version.outputs.tag }}
           dry-run: "true"
@@ -435,7 +435,7 @@ jobs:
           cp README.md LICENSE stub/
           tar -czf "inbx-$TAG-x86_64-unknown-linux-musl.tar.gz" -C stub .
       - if: ${{ !contains(steps.version.outputs.version, '-') }}
-        uses: kryptic-sh/actions/alpine-apk@v0.6.0
+        uses: kryptic-sh/actions/alpine-apk@v0.6.4
         with:
           dry-run: "true"
           tarball: inbx-${{ steps.version.outputs.tag }}-x86_64-unknown-linux-musl.tar.gz
@@ -474,7 +474,7 @@ jobs:
               ;;
           esac
       - if: steps.released.outputs.exists == 'true'
-        uses: kryptic-sh/actions/aur-bin@v0.6.0
+        uses: kryptic-sh/actions/aur-bin@v0.6.4
         with:
           dry-run: "true"
           tag: ${{ steps.version.outputs.tag }}
@@ -485,7 +485,7 @@ jobs:
           arches: x86_64
           files: pkg/aur/LICENSE pkg/aur/.gitignore
       - if: steps.released.outputs.exists == 'true'
-        uses: kryptic-sh/actions/brew-tap@v0.6.0
+        uses: kryptic-sh/actions/brew-tap@v0.6.4
         with:
           dry-run: "true"
           tag: ${{ steps.version.outputs.tag }}
