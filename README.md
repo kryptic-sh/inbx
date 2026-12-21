@@ -148,7 +148,7 @@ backends directly regardless of the setting.
 
 ## Install
 
-**macOS (Homebrew)**
+**macOS on Apple Silicon (Homebrew)**
 
 ```bash
 brew install kryptic-sh/tap/inbx

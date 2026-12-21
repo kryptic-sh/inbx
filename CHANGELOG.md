@@ -34,7 +34,7 @@ patch bumps.
 
 - Release: the AUR (`inbx-bin`) and Homebrew jobs render and push their package
   files through the shared `aur-bin` and `brew-tap` actions of
-  `kryptic-sh/actions`, and every shared action is pinned to `v0.6.0`. The
+  `kryptic-sh/actions`, and every shared action is pinned to `v0.7.0`. The
   `pkg/aur/PKGBUILD-bin.in` and `pkg/homebrew/inbx.rb.in` templates are gone:
   the actions generate the same files, and check them against the release
   (checksums, asset names, `brew style`) before pushing. Prerelease tags skip
@@ -62,6 +62,13 @@ patch bumps.
   and `test`), not only `test`, and the AUR, Homebrew and Alpine jobs run only
   after the release notes succeed. A `workflow_dispatch` from a branch builds
   but uploads and publishes nothing.
+
+### Removed
+
+- Intel macOS (`x86_64-apple-darwin`): releases no longer ship its archive and
+  checksum, and the Homebrew formula is for Apple Silicon alone
+  (`depends_on arch: :arm64`), so Intel Macs can no longer install it through
+  the tap. macOS is Apple Silicon only from the next release.
 
 ### Fixed
 

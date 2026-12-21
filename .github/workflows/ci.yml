@@ -83,7 +83,7 @@ jobs:
           toolchain: stable
           cache: false
       - run: rustup update --no-self-update stable
-      - uses: kryptic-sh/actions/cargo-deny@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+      - uses: kryptic-sh/actions/cargo-deny@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
 
   machete:
     name: cargo-machete
@@ -95,7 +95,7 @@ jobs:
           toolchain: stable
           cache: false
       - run: rustup update --no-self-update stable
-      - uses: kryptic-sh/actions/machete@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+      - uses: kryptic-sh/actions/machete@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
 
   test:
     name: test ${{ matrix.os }}
@@ -152,7 +152,7 @@ jobs:
             exit 1
           fi
       - if: startsWith(github.ref, 'refs/tags/v')
-        uses: kryptic-sh/actions/github-release@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+        uses: kryptic-sh/actions/github-release@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           dry-run: "true"
 
@@ -199,13 +199,6 @@ jobs:
             zigbuild_target: ""
             zig: "false"
             macos_min: "11.0"
-            suffix: ""
-            archive: tar.gz
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            zigbuild_target: ""
-            zig: "false"
-            macos_min: "10.15"
             suffix: ""
             archive: tar.gz
 
@@ -321,7 +314,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: kryptic-sh/actions/aur-bin@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+      - uses: kryptic-sh/actions/aur-bin@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           ssh-key: ${{ secrets.AUR_SSH_KEY }}
           description: ${{ env.APK_DESCRIPTION }} (binary release)
@@ -345,7 +338,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: kryptic-sh/actions/alpine-apk@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+      - uses: kryptic-sh/actions/alpine-apk@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           description: ${{ env.APK_DESCRIPTION }}
           url: ${{ env.APK_URL }}
@@ -368,7 +361,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: kryptic-sh/actions/brew-tap@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+      - uses: kryptic-sh/actions/brew-tap@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           ssh-key: ${{ secrets.BREW_SSH_KEY }}
           description: ${{ env.BREW_DESCRIPTION }}
@@ -402,7 +395,7 @@ jobs:
           pattern: inbx-*
           merge-multiple: true
           path: dist
-      - uses: kryptic-sh/actions/github-release@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+      - uses: kryptic-sh/actions/github-release@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           files: dist/*
 
@@ -431,7 +424,7 @@ jobs:
           version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: kryptic-sh/actions/github-release@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+      - uses: kryptic-sh/actions/github-release@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           tag: ${{ steps.version.outputs.tag }}
           dry-run: "true"
@@ -452,7 +445,7 @@ jobs:
           cp README.md LICENSE stub/
           tar -czf "inbx-$TAG-x86_64-unknown-linux-musl.tar.gz" -C stub .
       - if: ${{ !contains(steps.version.outputs.version, '-') }}
-        uses: kryptic-sh/actions/alpine-apk@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+        uses: kryptic-sh/actions/alpine-apk@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           dry-run: "true"
           tarball: inbx-${{ steps.version.outputs.tag }}-x86_64-unknown-linux-musl.tar.gz
@@ -491,7 +484,7 @@ jobs:
               ;;
           esac
       - if: steps.released.outputs.exists == 'true'
-        uses: kryptic-sh/actions/aur-bin@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+        uses: kryptic-sh/actions/aur-bin@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           dry-run: "true"
           tag: ${{ steps.version.outputs.tag }}
@@ -502,7 +495,7 @@ jobs:
           arches: x86_64
           files: pkg/aur/LICENSE pkg/aur/.gitignore
       - if: steps.released.outputs.exists == 'true'
-        uses: kryptic-sh/actions/brew-tap@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+        uses: kryptic-sh/actions/brew-tap@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           dry-run: "true"
           tag: ${{ steps.version.outputs.tag }}
@@ -522,7 +515,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: kryptic-sh/actions/ci-verdict@70a74f0c11e1d292a9f60511fd4e47a1ee1da217 # v0.6.4
+      - uses: kryptic-sh/actions/ci-verdict@db415710c9b71ae6232411e1f7bdc665f568bb4c # v0.7.0
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: preflight build rehearse-release

@@ -25,7 +25,7 @@ whose inputs changed, judged from the PR's changed files. Not started.
 - **Unverified until the next tag: the release jobs use the shared actions.**
   `alpine` (`alpine-apk`), `aur-bin`, `brew-tap`, the tag and changelog check in
   `preflight` and the notes in `github-release` call `kryptic-sh/actions` pinned
-  by commit at `v0.6.4`, as do the `deny`, `machete` and `ci-result` jobs.
+  by commit at `v0.7.0`, as do the `deny`, `machete` and `ci-result` jobs.
   `rehearse-release` runs the `github-release` and `alpine-apk` dry runs on
   every push to `main` once `fmt`, `clippy`, `machete` and `test` pass; its
   `aur-bin` and `brew-tap` dry runs run whenever the current version's release
