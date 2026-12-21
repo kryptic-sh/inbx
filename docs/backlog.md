@@ -24,17 +24,17 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 - **Unverified until the next tag: the release jobs use the shared actions.**
   `alpine` (`alpine-apk`), `aur-bin`, `brew-tap`, the tag and changelog check in
-  `preflight` and the notes in `github-release` call `kryptic-sh/actions` at
-  `v0.6.0`, and so do the `deny` and `machete` check jobs. `rehearse-release`
-  runs the `github-release` and `alpine-apk` dry runs on every push to `main`
-  once `fmt`, `clippy`, `machete` and `test` pass; its `aur-bin` and `brew-tap`
-  dry runs run whenever the current version's release exists (the bump commit's
-  own run, before its tag, skips them). Only a tag run proves the first real
-  publish through `aur-bin` and `brew-tap`, the Alpine job (it builds the `.apk`
-  and uploads it) and the order of the release jobs, and tags cannot be moved.
-  The next release is the proof, checked by hand (the `.apk` is on the release,
-  the notes are the changelog section, the AUR and tap commits landed) until a
-  `release-verify` action exists.
+  `preflight` and the notes in `github-release` call `kryptic-sh/actions` pinned
+  by commit at `v0.6.4`, as do the `deny`, `machete` and `ci-result` jobs.
+  `rehearse-release` runs the `github-release` and `alpine-apk` dry runs on
+  every push to `main` once `fmt`, `clippy`, `machete` and `test` pass; its
+  `aur-bin` and `brew-tap` dry runs run whenever the current version's release
+  exists (the bump commit's own run, before its tag, skips them). Only a tag run
+  proves the first real publish through `aur-bin` and `brew-tap`, the Alpine job
+  (it builds the `.apk` and uploads it) and the order of the release jobs, and
+  tags cannot be moved. The next release is the proof, checked by hand (the
+  `.apk` is on the release, the notes are the changelog section, the AUR and tap
+  commits landed) until a `release-verify` action exists.
 - **The `deny` and `machete` jobs use the shared actions at their default
   versions** (cargo-deny 0.22.3, cargo-machete 0.10.1): `deny.toml` parses on
   0.22.3 (bans, licenses and sources pass), and cargo-machete 0.10.1 already ran

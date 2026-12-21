@@ -45,8 +45,9 @@ bumps land freely when new features are useful. Any bump must be logged in
 CI (`.github/workflows/ci.yml`) runs `rustfmt`, `clippy`, `cargo deny check`,
 and the test suite on every PR and every push to `main`. Tests run on
 ubuntu-latest, macos-latest, and windows-latest, on stable only — there is no
-beta or nightly job. Release artifacts (binaries, `.apk`, AUR, Homebrew) build
-only on `v*` tags.
+beta or nightly job. The release binaries build as a dry run on every push and
+manual run (not on PRs); publishing them (GitHub release, `.apk`, AUR, Homebrew)
+happens only on `v*` tags.
 
 ## Pull requests
 
