@@ -8,12 +8,13 @@ use inbx_composer::{Composer, FocusedEditor, Identity};
 use inbx_config::{Account, Transport};
 use inbx_contacts::{Contact, ContactsStore, PubkeyLookup};
 use inbx_render::RemotePolicy;
-use inbx_store::{FolderRow, MessageRow, OutboxRow, Store};
+use inbx_store::{FolderRow, LOCAL_UIDVALIDITY, MessageRow, OutboxRow, Store};
 use ratatui::widgets::ListState;
 
 use super::ACTIVE_THEME;
 use super::render::render_path;
 use super::tasks::{TaskRx, TaskTx};
+use crate::LOCAL_ONLY;
 
 /// Tracks the leader-key (`<Space>`) prefix state. Reset to `None` after any
 /// second key is consumed or on an unrecognised chord.
@@ -303,6 +304,15 @@ pub(super) fn unread_count(rows: &[MessageRow]) -> usize {
     rows.iter()
         .filter(|m| !m.flags.to_ascii_lowercase().contains("seen"))
         .count()
+}
+
+/// UIDs of the unread messages the server has, so without imported mail.
+fn unread_server_uids(rows: &[MessageRow]) -> Vec<i64> {
+    rows.iter()
+        .filter(|m| m.uidvalidity != LOCAL_UIDVALIDITY)
+        .filter(|m| !m.flags.to_ascii_lowercase().contains("seen"))
+        .map(|m| m.uid)
+        .collect()
 }
 
 /// Return the persisted last-sync timestamp for the selected folder.
@@ -1083,11 +1093,22 @@ impl App {
         self.toggle_flag("\\Deleted").await
     }
 
+    /// The selected message, unless it is imported mail, which the status line
+    /// then says.
+    fn current_server_message(&mut self) -> Option<MessageRow> {
+        let msg = self.current_message()?;
+        if msg.uidvalidity == LOCAL_UIDVALIDITY {
+            self.status = LOCAL_ONLY.into();
+            return None;
+        }
+        Some(msg.clone())
+    }
+
     async fn toggle_flag(&mut self, flag: &str) -> Result<()> {
         let Some(folder_name) = self.current_folder().map(|f| f.name.clone()) else {
             return Ok(());
         };
-        let Some(msg) = self.current_message().cloned() else {
+        let Some(msg) = self.current_server_message() else {
             return Ok(());
         };
         let has = msg.flags.contains(flag);
@@ -1224,14 +1245,14 @@ impl App {
         let Some(folder_name) = self.current_folder().map(|f| f.name.clone()) else {
             return;
         };
-        let unread_uids: Vec<i64> = self
-            .messages
-            .iter()
-            .filter(|m| !m.flags.to_ascii_lowercase().contains("seen"))
-            .map(|m| m.uid)
-            .collect();
+        let unread_uids = unread_server_uids(&self.messages);
         if unread_uids.is_empty() {
-            self.status = format!("{folder_name}: already all read");
+            // Anything still unread is imported mail.
+            self.status = if unread_count(&self.messages) == 0 {
+                format!("{folder_name}: already all read")
+            } else {
+                LOCAL_ONLY.into()
+            };
             return;
         }
         if !self.spawn_pending() {
@@ -1255,7 +1276,7 @@ impl App {
             self.status = format!("already in {target}");
             return Ok(());
         }
-        let Some(msg) = self.current_message().cloned() else {
+        let Some(msg) = self.current_server_message() else {
             return Ok(());
         };
         // Hot-path: use MailProvider so JMAP accounts get Email/set move.
@@ -1273,7 +1294,7 @@ impl App {
         let Some(source) = self.current_folder().map(|f| f.name.clone()) else {
             return Ok(());
         };
-        let Some(msg) = self.current_message().cloned() else {
+        let Some(msg) = self.current_server_message() else {
             return Ok(());
         };
         let uid = validate_imap_copy_uid(&self.account.transport, msg.uid)?;
@@ -3118,6 +3139,16 @@ mod tests {
         // Defensive: real flag tokens are `\Seen` but normalize anyway.
         let rows = vec![flagged(1, "\\SEEN"), flagged(2, "\\seen"), flagged(3, "")];
         assert_eq!(unread_count(&rows), 1);
+    }
+
+    #[test]
+    fn mark_folder_read_skips_imported_and_seen_messages() {
+        let mut imported = fake_msg("INBOX", inbx_store::LOCAL_UID_BASE);
+        imported.uidvalidity = LOCAL_UIDVALIDITY;
+        let mut seen = fake_msg("INBOX", 2);
+        seen.flags = "\\Seen".into();
+        let rows = [fake_msg("INBOX", 1), imported, seen];
+        assert_eq!(unread_server_uids(&rows), [1]);
     }
 
     /// An attachment filename is chosen by the sender, so it is hostile input.

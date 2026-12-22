@@ -30,6 +30,17 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// `uidvalidity` of messages that exist only locally (`inbx import`). Sync never
+/// removes them: no server can report it, as IMAP's UIDVALIDITY is unsigned and
+/// JMAP and Graph rows carry 0.
+pub const LOCAL_UIDVALIDITY: i64 = -1;
+
+/// First UID of local messages. It is above every IMAP UID, so an IMAP action
+/// refuses one instead of reaching a server message. JMAP and Graph UIDs are
+/// 63-bit hashes, so one equal to a local UID is vanishingly unlikely, and an
+/// action on a local UID no synced row holds finds no server message.
+pub const LOCAL_UID_BASE: i64 = u32::MAX as i64 + 1;
+
 #[derive(Debug, Clone, FromRow)]
 pub struct FolderRow {
     pub name: String,
@@ -278,8 +289,9 @@ impl Store {
                 .and_then(|(uidvalidity,)| uidvalidity)
                 .is_some_and(|old| old != uidvalidity)
         {
-            sqlx::query("DELETE FROM messages WHERE folder = ?1")
+            sqlx::query("DELETE FROM messages WHERE folder = ?1 AND uidvalidity != ?2")
                 .bind(&input.folder)
+                .bind(LOCAL_UIDVALIDITY)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -304,24 +316,26 @@ impl Store {
                 {
                     sqlx::query_as(
                         "SELECT uid, uidvalidity FROM messages WHERE folder = ?1 AND provider_id IS NULL
-                         AND (message_id = ?2 OR uid = ?3 OR uid = ?4 OR uid = ?5)",
+                         AND uidvalidity != ?6 AND (message_id = ?2 OR uid = ?3 OR uid = ?4 OR uid = ?5)",
                     )
                     .bind(&input.folder)
                     .bind(&row.message_id)
                     .bind(row.uid)
                     .bind(low_uid)
                     .bind(xor_uid)
+                    .bind(LOCAL_UIDVALIDITY)
                     .fetch_all(&mut *tx)
                     .await?
                 } else {
                     sqlx::query_as(
                         "SELECT uid, uidvalidity FROM messages WHERE folder = ?1 AND provider_id IS NULL
-                         AND (uid = ?2 OR uid = ?3 OR uid = ?4)",
+                         AND uidvalidity != ?5 AND (uid = ?2 OR uid = ?3 OR uid = ?4)",
                     )
                     .bind(&input.folder)
                     .bind(row.uid)
                     .bind(low_uid)
                     .bind(xor_uid)
+                    .bind(LOCAL_UIDVALIDITY)
                     .fetch_all(&mut *tx)
                     .await?
                 };
@@ -418,6 +432,10 @@ impl Store {
     /// metadata; the schema's message-delete trigger clears the matching FTS
     /// entries. There is no foreign key from messages to folders — callers must
     /// treat this as authoritative and never pass a partial listing.
+    ///
+    /// Messages at [`LOCAL_UIDVALIDITY`] are kept. An unlisted folder holding
+    /// any stays as a local folder, losing its special use, attributes, delta
+    /// link and last sync time.
     pub async fn reconcile_folders(&self, folders: &[FolderRow]) -> Result<()> {
         use std::collections::HashSet;
 
@@ -452,14 +470,26 @@ impl Store {
             if !names.contains(name.as_str()) {
                 // The schema's message-delete trigger removes FTS rows; delete
                 // messages before their now-orphaned folder metadata.
-                sqlx::query("DELETE FROM messages WHERE folder = ?1")
+                sqlx::query("DELETE FROM messages WHERE folder = ?1 AND uidvalidity != ?2")
                     .bind(&name)
+                    .bind(LOCAL_UIDVALIDITY)
                     .execute(&mut *tx)
                     .await?;
-                sqlx::query("DELETE FROM folders WHERE name = ?1")
-                    .bind(name)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query(
+                    "UPDATE folders SET special_use = NULL, attrs = NULL, delta_link = NULL,
+                        last_sync_unix = NULL
+                     WHERE name = ?1",
+                )
+                .bind(&name)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "DELETE FROM folders WHERE name = ?1
+                     AND NOT EXISTS (SELECT 1 FROM messages WHERE folder = ?1)",
+                )
+                .bind(&name)
+                .execute(&mut *tx)
+                .await?;
             }
         }
         tx.commit().await?;
@@ -550,13 +580,10 @@ impl Store {
         Ok(row.and_then(|(v,)| v))
     }
 
-    /// Drop all messages in a folder. Use when UIDVALIDITY changes.
-    pub async fn wipe_folder_messages(&self, folder: &str) -> Result<()> {
-        sqlx::query("DELETE FROM messages WHERE folder = ?1")
-            .bind(folder)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+    /// UID for the next local message in `folder`.
+    pub async fn next_local_uid(&self, folder: &str) -> Result<i64> {
+        let max = self.folder_max_uid(folder, LOCAL_UIDVALIDITY).await?;
+        Ok(max.map_or(LOCAL_UID_BASE, |uid| uid + 1))
     }
 
     pub async fn upsert_message(&self, m: &MessageRow) -> Result<()> {
@@ -960,6 +987,12 @@ impl Store {
         Ok(uids)
     }
 
+    /// The first of `uids` that is a local message in `folder`.
+    pub async fn find_local_uid(&self, folder: &str, uids: &[i64]) -> Result<Option<i64>> {
+        let local = self.folder_uids(folder, LOCAL_UIDVALIDITY).await?;
+        Ok(uids.iter().copied().find(|uid| local.contains(uid)))
+    }
+
     /// Return `(folder, unread_count)` pairs for every folder with at least one
     /// unread message. "Unread" = flags do not contain "seen"; deleted rows are
     /// excluded.
@@ -1239,6 +1272,365 @@ mod tests {
         );
         assert!(store.list_messages("Archive", 10).await.unwrap().is_empty());
         assert!(store.search("obsolete", 10).await.unwrap().is_empty());
+    }
+
+    fn listed(name: &str) -> FolderRow {
+        FolderRow {
+            name: name.to_owned(),
+            delim: Some("/".to_owned()),
+            special_use: None,
+            attrs: None,
+            uidvalidity: None,
+            uidnext: None,
+            delta_link: None,
+            last_sync_unix: None,
+        }
+    }
+
+    /// Store and index a message the way `inbx import` does, returning its UID.
+    async fn import(store: &Store, folder: &str, message_id: Option<&str>) -> i64 {
+        let uid = store.next_local_uid(folder).await.unwrap();
+        let mut row = make_row(folder, uid, None);
+        row.uidvalidity = LOCAL_UIDVALIDITY;
+        row.message_id = message_id.map(str::to_owned);
+        row.maildir_path = Some("cur/imported".to_owned());
+        row.headers_only = 0;
+        store.upsert_message(&row).await.unwrap();
+        store
+            .index_for_search(folder, uid, LOCAL_UIDVALIDITY, "keepsake", "", "", "")
+            .await
+            .unwrap();
+        uid
+    }
+
+    async fn apply_complete(
+        store: &Store,
+        folder: &str,
+        transport: SnapshotTransport,
+        rows: Vec<SnapshotHeader>,
+    ) -> SnapshotOutput {
+        let generation = store.reserve_snapshot_generation(folder).await.unwrap();
+        store
+            .apply_snapshot(SnapshotInput {
+                folder: folder.to_owned(),
+                generation,
+                complete: true,
+                transport,
+                rows,
+            })
+            .await
+            .unwrap()
+    }
+
+    fn server_header(uid: i64, uidvalidity: i64, provider_id: Option<&str>) -> SnapshotHeader {
+        SnapshotHeader {
+            uid,
+            uidvalidity,
+            message_id: Some("shared@example.test".to_owned()),
+            subject: None,
+            from_addr: None,
+            to_addrs: None,
+            date_unix: None,
+            flags: String::new(),
+            fetched_at_unix: 1,
+            provider_id: provider_id.map(str::to_owned),
+        }
+    }
+
+    async fn uids(store: &Store, folder: &str) -> Vec<i64> {
+        let mut uids: Vec<i64> = store
+            .list_messages(folder, 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.uid)
+            .collect();
+        uids.sort_unstable();
+        uids
+    }
+
+    async fn folder_names(store: &Store) -> Vec<String> {
+        store
+            .list_folders()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|folder| folder.name)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn reconcile_folders_keeps_imported_mail() {
+        let store = make_in_memory_store().await;
+        let mut dropped = listed("Dropped");
+        dropped.special_use = Some("\\Archive".to_owned());
+        store
+            .reconcile_folders(&[listed("Inbox"), dropped, listed("Gone")])
+            .await
+            .unwrap();
+        store
+            .set_delta_link("Dropped", Some("delta"))
+            .await
+            .unwrap();
+        store.upsert_folder(&listed("Imported")).await.unwrap();
+        let imported = import(&store, "Imported", None).await;
+        let dropped = import(&store, "Dropped", None).await;
+        store
+            .upsert_message(&make_row("Dropped", 2, Some("server")))
+            .await
+            .unwrap();
+        store
+            .upsert_message(&make_row("Gone", 3, Some("gone")))
+            .await
+            .unwrap();
+
+        store.reconcile_folders(&[listed("Inbox")]).await.unwrap();
+
+        assert_eq!(folder_names(&store).await, ["Dropped", "Imported", "Inbox"]);
+        assert_eq!(uids(&store, "Imported").await, [imported]);
+        assert_eq!(uids(&store, "Dropped").await, [dropped]);
+        assert!(uids(&store, "Gone").await.is_empty());
+        assert_eq!(store.search("keepsake", 10).await.unwrap().len(), 2);
+        assert_eq!(store.get_delta_link("Dropped").await.unwrap(), None);
+        assert_eq!(store.list_folders().await.unwrap()[0].special_use, None);
+    }
+
+    #[tokio::test]
+    async fn imported_folder_survives_the_server_listing_and_dropping_its_name() {
+        let store = make_in_memory_store().await;
+        store.upsert_folder(&listed("Imported")).await.unwrap();
+        let local = import(&store, "Imported", None).await;
+
+        store
+            .reconcile_folders(&[listed("Imported")])
+            .await
+            .unwrap();
+        let transport = SnapshotTransport::Imap { uidvalidity: 7 };
+        apply_complete(
+            &store,
+            "Imported",
+            transport,
+            vec![server_header(2, 7, None)],
+        )
+        .await;
+        assert_eq!(uids(&store, "Imported").await, [2, local]);
+
+        store.reconcile_folders(&[]).await.unwrap();
+
+        assert_eq!(folder_names(&store).await, ["Imported"]);
+        assert_eq!(uids(&store, "Imported").await, [local]);
+        assert_eq!(store.search("keepsake", 10).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn uidvalidity_reset_keeps_imported_mail() {
+        let store = make_in_memory_store().await;
+        store.upsert_folder(&listed("Inbox")).await.unwrap();
+        let old = SnapshotTransport::Imap { uidvalidity: 1 };
+        apply_complete(&store, "Inbox", old, vec![server_header(2, 1, None)]).await;
+        let local = import(&store, "Inbox", None).await;
+
+        let new = SnapshotTransport::Imap { uidvalidity: 2 };
+        apply_complete(&store, "Inbox", new, vec![server_header(3, 2, None)]).await;
+
+        assert_eq!(uids(&store, "Inbox").await, [3, local]);
+        assert_eq!(store.search("keepsake", 10).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn imported_uid_does_not_collide_with_a_server_uid() {
+        let store = make_in_memory_store().await;
+        // UID 1 is what an import into this folder used to take too.
+        let mut server = make_row("Inbox", 1, None);
+        server.uidvalidity = 7;
+        store.upsert_message(&server).await.unwrap();
+        let first = import(&store, "Inbox", None).await;
+        let second = import(&store, "Inbox", None).await;
+        assert_eq!([first, second], [LOCAL_UID_BASE, LOCAL_UID_BASE + 1]);
+        assert!(u32::try_from(first).is_err());
+
+        store
+            .mutate_flags("Inbox", &[1], &["\\Flagged"], &[])
+            .await
+            .unwrap();
+        store
+            .mutate_flags("Inbox", &[first], &["\\Seen"], &[])
+            .await
+            .unwrap();
+        let mut flags: Vec<(i64, String)> = store
+            .list_messages("Inbox", 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.uid, row.flags))
+            .collect();
+        flags.sort_unstable();
+        assert_eq!(
+            flags,
+            [
+                (1, "\\Flagged".to_owned()),
+                (first, "\\Seen".to_owned()),
+                (second, String::new()),
+            ]
+        );
+
+        store.delete_messages("Inbox", &[1]).await.unwrap();
+        assert_eq!(uids(&store, "Inbox").await, [first, second]);
+        store.delete_messages("Inbox", &[first]).await.unwrap();
+        assert_eq!(uids(&store, "Inbox").await, [second]);
+    }
+
+    #[tokio::test]
+    async fn find_local_uid_finds_only_the_folders_imported_mail() {
+        let store = make_in_memory_store().await;
+        store
+            .upsert_message(&make_row("Inbox", 1, None))
+            .await
+            .unwrap();
+        let local = import(&store, "Inbox", None).await;
+
+        let found = store.find_local_uid("Inbox", &[1, local]).await.unwrap();
+        assert_eq!(found, Some(local));
+        // A synced UID can be above `LOCAL_UID_BASE` too.
+        let found = store.find_local_uid("Inbox", &[1, i64::MAX]).await.unwrap();
+        assert_eq!(found, None);
+        let found = store.find_local_uid("Archive", &[local]).await.unwrap();
+        assert_eq!(found, None);
+    }
+
+    #[tokio::test]
+    async fn opaque_snapshot_does_not_absorb_imported_mail() {
+        let store = make_in_memory_store().await;
+        store.upsert_folder(&listed("Inbox")).await.unwrap();
+        // Same Message-ID as the server's copy, the legacy rekey's match.
+        let local = import(&store, "Inbox", Some("shared@example.test")).await;
+
+        let output = apply_complete(
+            &store,
+            "Inbox",
+            SnapshotTransport::Opaque,
+            vec![server_header(500, 0, Some("provider-500"))],
+        )
+        .await;
+        assert_eq!(output.new_rows.len(), 1);
+        assert_eq!(uids(&store, "Inbox").await, [500, local]);
+
+        apply_complete(&store, "Inbox", SnapshotTransport::Opaque, Vec::new()).await;
+
+        assert_eq!(uids(&store, "Inbox").await, [local]);
+        assert_eq!(store.search("keepsake", 10).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn opaque_snapshot_does_not_rekey_imported_mail_by_uid() {
+        let store = make_in_memory_store().await;
+        store.upsert_folder(&listed("Inbox")).await.unwrap();
+        let local = import(&store, "Inbox", None).await;
+        // No Message-ID and the import's own UID: the rekey that matches by UID.
+        let mut header = server_header(local, 0, Some("provider"));
+        header.message_id = None;
+
+        let output = apply_complete(&store, "Inbox", SnapshotTransport::Opaque, vec![header]).await;
+        assert_eq!(output.new_rows.len(), 1);
+        assert_eq!(uids(&store, "Inbox").await, [local, local]);
+
+        apply_complete(&store, "Inbox", SnapshotTransport::Opaque, Vec::new()).await;
+
+        let rows = store.list_messages("Inbox", 10).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].uidvalidity, LOCAL_UIDVALIDITY);
+    }
+
+    #[tokio::test]
+    async fn local_import_migration_moves_only_imported_rows() {
+        let store = make_in_memory_store().await;
+        // The shapes older releases wrote. Each row after the first differs from
+        // an import in one column, except the last, a second import with the
+        // near 63-bit UID one into a JMAP folder took.
+        let mut imported = make_row("Inbox", 1, None);
+        imported.subject = Some("Plans".to_owned());
+        imported.maildir_path = Some("cur/imported".to_owned());
+        imported.headers_only = 0;
+        let mut jmap = imported.clone();
+        jmap.uid = 2;
+        jmap.provider_id = Some("server".to_owned());
+        let mut imap = imported.clone();
+        imap.uid = 3;
+        imap.uidvalidity = 7;
+        let mut no_body = imported.clone();
+        no_body.uid = 4;
+        no_body.maildir_path = None;
+        let mut headers_only = imported.clone();
+        headers_only.uid = 5;
+        headers_only.headers_only = 1;
+        let mut reply = imported.clone();
+        reply.uid = i64::MAX;
+        reply.subject = Some("Re: Plans".to_owned());
+        reply.message_id = Some("reply@example.test".to_owned());
+        for row in [&imported, &jmap, &imap, &no_body, &headers_only, &reply] {
+            store.upsert_message(row).await.unwrap();
+        }
+        store
+            .index_for_search("Inbox", 1, 0, "keepsake", "", "", "")
+            .await
+            .unwrap();
+        // The reply joins the first message's thread, named after its old UID.
+        store
+            .set_threading("Inbox", 1, 0, None, None, &[])
+            .await
+            .unwrap();
+        store
+            .set_threading("Inbox", i64::MAX, 0, Some("reply@example.test"), None, &[])
+            .await
+            .unwrap();
+        assert_eq!(store.list_thread("Inbox/1/0").await.unwrap().len(), 2);
+
+        let mut tx = store.pool().begin().await.unwrap();
+        sqlx::raw_sql(include_str!("../migrations/0009_local_import_marker.sql"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        let rows: Vec<(i64, i64)> =
+            sqlx::query_as("SELECT uid, uidvalidity FROM messages ORDER BY id")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        // Rows got ids 1 to 6 in the order above.
+        assert_eq!(
+            rows,
+            [
+                (LOCAL_UID_BASE + 1, LOCAL_UIDVALIDITY),
+                (2, 0),
+                (3, 7),
+                (4, 0),
+                (5, 0),
+                (LOCAL_UID_BASE + 6, LOCAL_UIDVALIDITY),
+            ]
+        );
+        let found = store.search("keepsake", 10).await.unwrap();
+        assert_eq!(found[0].uid, LOCAL_UID_BASE + 1);
+
+        let thread = format!("Inbox/{}/{LOCAL_UIDVALIDITY}", LOCAL_UID_BASE + 1);
+        assert_eq!(store.list_thread(&thread).await.unwrap().len(), 2);
+        let keys: Vec<(String, Option<String>, String)> = sqlx::query_as(
+            "SELECT message_id, parent_id, root_id FROM thread_containers ORDER BY rowid",
+        )
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            keys,
+            [
+                (thread.clone(), None, thread.clone()),
+                (
+                    "reply@example.test".to_owned(),
+                    Some(thread.clone()),
+                    thread.clone()
+                ),
+            ]
+        );
     }
 
     /// Migration 0006 runs cleanly on a fresh store (implicit in make_in_memory_store).

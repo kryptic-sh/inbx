@@ -1587,6 +1587,17 @@ async fn cmd_outbox(action: OutboxCmd) -> Result<()> {
     Ok(())
 }
 
+/// Said instead of a server action on imported mail.
+const LOCAL_ONLY: &str = "imported mail exists only locally; the server does not have it";
+
+/// Fail when one of `uids` is imported mail in `folder`.
+async fn refuse_imported(store: &inbx_store::Store, folder: &str, uids: &[i64]) -> Result<()> {
+    if let Some(uid) = store.find_local_uid(folder, uids).await? {
+        bail!("uid {uid} in {folder}: {LOCAL_ONLY}");
+    }
+    Ok(())
+}
+
 async fn cmd_mark(
     account: Option<String>,
     folder: String,
@@ -1614,6 +1625,7 @@ async fn cmd_mark(
         vec![remove_flag]
     };
     let store = inbx_store::Store::open(&acct.name).await?;
+    refuse_imported(&store, &folder, &uids).await?;
     let mut provider = inbx_net::connect_provider(&acct, Some(&store)).await?;
     for &uid in &uids {
         provider.set_flags(&folder, uid, &add, &remove).await?;
@@ -1649,6 +1661,7 @@ async fn cmd_move_or_copy(
     let cfg = inbx_config::load()?;
     let acct = pick_account(&cfg, account.as_deref())?.clone();
     let store = inbx_store::Store::open(&acct.name).await?;
+    refuse_imported(&store, &from, &uids).await?;
     let mut provider = inbx_net::connect_provider(&acct, Some(&store)).await?;
     for &uid in &uids {
         provider.move_message(&from, uid, &to).await?;
@@ -1687,6 +1700,7 @@ async fn cmd_flag(
     let add_refs: Vec<&str> = add.iter().map(|s| s.as_str()).collect();
     let del_refs: Vec<&str> = del.iter().map(|s| s.as_str()).collect();
     let store = inbx_store::Store::open(&acct.name).await?;
+    refuse_imported(&store, &folder, &uids).await?;
     let mut provider = inbx_net::connect_provider(&acct, Some(&store)).await?;
     for &uid in &uids {
         provider
@@ -1914,7 +1928,9 @@ async fn cmd_import(
             delim: None,
             special_use: None,
             attrs: None,
-            uidvalidity: Some(0),
+            // Keep a server folder's value: changing it makes the next sync
+            // drop and refetch the folder.
+            uidvalidity: None,
             uidnext: None,
             delta_link: None,
             last_sync_unix: None,
@@ -1927,10 +1943,10 @@ async fn cmd_import(
         mbox::split_mbox(&buf)
     };
 
-    // Start UIDs after the highest existing one in this folder so re-imports
-    // don't collide with prior rows. uidvalidity = 0 for locally-imported
-    // folders (matches the upsert_folder call above).
-    let mut next_uid = store.folder_max_uid(&folder, 0).await?.unwrap_or(0) + 1;
+    // Imported rows carry LOCAL_UIDVALIDITY, which keeps sync from removing
+    // them, and UIDs no server message has.
+    let uidvalidity = inbx_store::LOCAL_UIDVALIDITY;
+    let mut next_uid = store.next_local_uid(&folder).await?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -1972,7 +1988,7 @@ async fn cmd_import(
         let row = inbx_store::MessageRow {
             folder: folder.clone(),
             uid: next_uid,
-            uidvalidity: 0,
+            uidvalidity,
             message_id: parsed
                 .as_ref()
                 .and_then(|p| p.message_id().map(|s| s.to_string())),
@@ -1990,7 +2006,7 @@ async fn cmd_import(
             provider_id: None,
         };
         store.upsert_message(&row).await?;
-        index_message(&store, &folder, next_uid, 0, &raw).await?;
+        index_message(&store, &folder, next_uid, uidvalidity, &raw).await?;
         next_uid += 1;
         imported += 1;
     }

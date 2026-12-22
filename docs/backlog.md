@@ -192,6 +192,29 @@ whose inputs changed, judged from the PR's changed files. Not started.
   lockfile keeps the optional `secret-service` dependency anyway, though nothing
   activates it, so they stay until keyring drops that feature.
 
+## Mail index
+
+- **Local mail can't be flagged, moved or deleted.** This is mail from
+  `inbx import` (`LOCAL_UIDVALIDITY`, UIDs from `LOCAL_UID_BASE`), in a server
+  folder or a local-only one. `inbx mark`, `mv`, `flag` and `cp` and the TUI's
+  flag, move and copy keys refuse it, as they act on the server first.
+  `<Space>R` skips it, so it stays counted as unread. `expunge` still drops an
+  imported row flagged `\Deleted` (from the mbox `X-Status:` header) from the
+  index through `Store::purge_deleted`. Finishing it: apply these actions to the
+  index and Maildir alone when the row is local.
+- **Migration 0009 marks two rare kinds of synced mail as imported.** It matches
+  what `inbx import` wrote: uidvalidity 0, no `provider_id`, a body file, not
+  headers-only. So do bodies stored on JMAP or Graph accounts by 0.1.x or older
+  (`provider_id` came in 0.2.0) and not refreshed since, and bodies from an IMAP
+  server that sends no UIDVALIDITY. Those rows get a new UID, refuse server
+  actions and survive sync, which stores the server's copy beside them. The
+  index alone cannot tell them from imports.
+- **JMAP API replies and downloads have no size cap.** `JmapClient` reads method
+  replies with `res.json()` and blobs with `res.bytes()` (`fetch_raw_blob`), and
+  `GraphClient` does the same, so a malicious server can exhaust memory. Only
+  JMAP push events (`MAX_SSE_RECORD_BYTES`) and ManageSieve responses are
+  capped.
+
 ## Coverage gaps
 
 - **No test types into the composer through the TUI.** `handle_composer_key`
