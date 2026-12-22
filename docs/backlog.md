@@ -67,19 +67,19 @@ whose inputs changed, judged from the PR's changed files. Not started.
   `--cfg curve25519_dalek_backend="unstable_avx512"`. Patched in 5.1.0 and
   later; 5.0.0 is still affected. The chain is `curve25519-dalek` 4.1.3 <-
   `ed25519-dalek` 2.2.0 (and `x25519-dalek` 2.0.1) <- `pgp` 0.19.0, which also
-  depends on `curve25519-dalek` `^4.1.3` directly; the newest `pgp` on crates.io
-  (0.22.1, checked 2026-12-14) is still on dalek 4. inbx's own and CI builds use
-  stable (rust-toolchain 1.95.0, CI `stable`), so they never compile the backend
-  in. Only a nightly rustc would, or a stable one given both `RUSTC_BOOTSTRAP=1`
-  and `--cfg nightly`: dalek's build script sets `cfg(nightly)` from the channel
-  `rustc -vV` reports, which `RUSTC_BOOTSTRAP` does not change, and `src/lib.rs`
-  enables nightly-only features under it, so `--cfg nightly` alone fails to
-  compile on stable. Impact: wrong scalar multiplication on attacker-chosen
-  points; x25519 is unaffected; in the worst case ed25519 rejects a valid
-  signature. The owner decided to ignore it. **Drop the ignore** once a `pgp`
-  release allows `curve25519-dalek` 5.1.0 or later: bump `pgp`, confirm
-  `cargo tree -i curve25519-dalek` shows 5.1.0 or later, and remove the entry
-  from `deny.toml`.
+  depends on `curve25519-dalek` `^4.1.3` directly. `pgp` 0.23.0 (checked
+  2026-12-23) requires `curve25519-dalek` `^5.1`, a breaking upgrade from 0.19
+  not taken yet. inbx's own and CI builds use stable (rust-toolchain 1.95.0, CI
+  `stable`), so they never compile the backend in. Only a nightly rustc would,
+  or a stable one given both `RUSTC_BOOTSTRAP=1` and `--cfg nightly`: dalek's
+  build script sets `cfg(nightly)` from the channel `rustc -vV` reports, which
+  `RUSTC_BOOTSTRAP` does not change, and `src/lib.rs` enables nightly-only
+  features under it, so `--cfg nightly` alone fails to compile on stable.
+  Impact: wrong scalar multiplication on attacker-chosen points; x25519 is
+  unaffected; in the worst case ed25519 rejects a valid signature. The owner
+  decided to ignore it. **Drop the ignore** with the upgrade: bump `pgp` to 0.23
+  or later, confirm `cargo tree -i curve25519-dalek` shows 5.1.0 or later, and
+  remove the entry from `deny.toml`.
 - **Add cargo-audit to CI.** (2026-11-28.) The owner wants every kryptic-sh repo
   we own to run both cargo-deny and cargo-audit in CI. This one runs cargo-deny
   in the `linux` job of `.github/workflows/ci.yml` but not cargo-audit. Turning
@@ -107,23 +107,20 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 - **`deny.toml` ignores RUSTSEC-2026-0387 for now.** `crypto-bigint` 0.5 could
   branch on secret values in subtraction, division and Montgomery
-  multiplication, and only 0.7.6+ is fixed. `pgp` 0.21.0 (the latest, checked
-  2026-10-27) still reaches 0.5 through `elliptic-curve` 0.13 and `cx448`.
-  rpgp/rpgp#573 ("Adopt RustCrypto new releases") moves it to `crypto-bigint`
-  0.7 and replaces `cx448` with `x448` 0.14, but is blocked on RustCrypto
-  releases that are still pre-releases (`x448` 0.14.0-pre, `rsa` 0.10.0-rc from
-  git, `ed448-goldilocks`, `eax`, `ocb3`). Declined meanwhile: patching `pgp` to
-  that branch, which builds on pre-release crypto and git dependencies and
-  cannot be published to crates.io. Once a `pgp` release includes it, bump
-  `pgp`, fix its API changes and drop the ignore.
+  multiplication, and only 0.7.6+ is fixed. The resolved `pgp` 0.19.0 reaches
+  0.5 through `elliptic-curve` 0.13 and `cx448`. `pgp` 0.23.0 (checked
+  2026-12-23) moves to `crypto-bigint` 0.7, `rsa` 0.10 and `curve25519-dalek`
+  5.1, and pins the pre-release `x448` 0.14.0-pre.12. Taking it is a breaking
+  upgrade: bump `pgp`, fix its API changes in `inbx-pgp`, and drop the ignores
+  for RUSTSEC-2023-0071, -2026-0387 and -2026-0620 that `cargo deny` then no
+  longer needs.
 
 - **`rand` stays on 0.8 until `pgp` moves.** `inbx-pgp` hands a
   `rand::thread_rng()` to `pgp`'s key builder (`inbx_managed.rs`), which wants a
   `rand_core` 0.6 `CryptoRng`. Dependabot's rand 0.9 bump (inbx#44) fails clippy
-  and tests on exactly that (checked 2026-10-27), and both the resolved `pgp`
-  0.19.0 and the latest 0.21.1 (checked 2026-11-17) still depend on `rand` 0.8.
-  Bump `rand` together with the `pgp` release that leaves 0.8, likely the one
-  carrying rpgp/rpgp#573.
+  and tests on exactly that (checked 2026-10-27). The resolved `pgp` 0.19.0
+  depends on `rand` 0.8; `pgp` 0.23.0 depends on `rand` 0.10 (checked
+  2026-12-23). Bump both together.
 
 - **The `hjkl-*` crates stay on 0.43 until inbx decides how to read keys.** From
   0.46.0 hjkl's TUI crates take ttyr's `KeyEvent` instead of crossterm's:
@@ -163,15 +160,13 @@ whose inputs changed, judged from the PR's changed files. Not started.
     (`cargo upgrade --incompatible -p hjkl-<crate>@0.46` for each), then close
     those PRs.
 
-- **`deny.toml` ignores RUSTSEC-2026-0459 and RUSTSEC-2026-0441 for now.** -0459
-  is the SQLite page-cache bug (CVE-2026-119375) in the SQLite that
-  `libsqlite3-sys` bundles; only `libsqlite3-sys` 0.39 fixes it, and both the
-  resolved `sqlx` 0.8.6 and the latest `sqlx` 0.9.0 require `libsqlite3-sys`
-  below 0.38 (checked 2026-11-17). It needs a crafted database plus `-wal` pair,
-  and inbx opens only its own files under its data directory. Once an `sqlx`
-  release allows 0.39, update it (0.9 is a breaking upgrade) and drop the
-  ignore. -0441 marks `pin-utils` unmaintained, no vulnerability; it comes only
-  through `async-imap`, whose latest release, 0.12.0, still depends on it.
+- **`deny.toml` ignores RUSTSEC-2026-0459 for now.** -0459 is the SQLite
+  page-cache bug (CVE-2026-119375) in the SQLite that `libsqlite3-sys` bundles;
+  only `libsqlite3-sys` 0.39 fixes it. The resolved `sqlx` 0.8.6 cannot use it,
+  but `sqlx` 0.9.1 accepts `libsqlite3-sys` below 0.41 (checked 2026-12-23). It
+  needs a crafted database plus `-wal` pair, and inbx opens only its own files
+  under its data directory. Taking `sqlx` 0.9.1 is a breaking upgrade; make it,
+  confirm `libsqlite3-sys` resolves to 0.39 or later, and drop the ignore.
 
 - **`tls.rs` carries `#[allow(deprecated)]` for rustls's ring provider.**
   (2026-12-13.) rustls 0.23.48 deprecated
