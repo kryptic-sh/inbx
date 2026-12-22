@@ -25,7 +25,7 @@ whose inputs changed, judged from the PR's changed files. Not started.
 - **Unverified until the next tag: the release jobs use the shared actions.**
   `alpine` (`alpine-apk`), `aur-bin`, `brew-tap`, the tag and changelog check in
   `preflight` and the notes in `github-release` call `kryptic-sh/actions` pinned
-  by commit at `v0.8.1`, as do the `linux`, `windows`, `macos` and `ci-result`
+  by commit at `v0.9.0`, as do the `linux`, `windows`, `macos` and `ci-result`
   jobs. From v0.8.0 the channel actions read the package's metadata from the
   `inbx` crate's `Cargo.toml` with `cargo metadata`, so the first tag run is
   also the first real publish of that metadata and of the AUR repository's 0BSD

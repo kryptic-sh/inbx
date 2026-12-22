@@ -9,6 +9,13 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 
+# What the packaging actions (alpine-apk, aur-bin, brew-tap) install beside the
+# binaries, both of which the release workflow lists for them.
+[package.metadata.kryptic]
+completions = true # `--completions bash|zsh|fish`
+man = "dir" # `--man-dir <DIR>`, a page per command
+doc-binaries = ["inbx", "inbx-sync"]
+
 [[bin]]
 name = "inbx"
 path = "src/main.rs"
@@ -44,6 +51,7 @@ directories = "6"
 anyhow.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
+clap_mangen.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -53,3 +61,6 @@ gethostname.workspace = true
 ratatui.workspace = true
 crossterm.workspace = true
 futures-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

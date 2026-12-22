@@ -53,10 +53,18 @@ fn init_logging(tui: bool) -> Option<tracing_appender::non_blocking::WorkerGuard
 }
 
 use std::io::{BufRead, Write};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use inbx_config::{Account, Config, TlsMode};
+
+/// The long help's closing line, which the man page repeats.
+macro_rules! tui_hint {
+    () => {
+        "Run `inbx` with no subcommand to launch the TUI directly."
+    };
+}
 
 /// ASCII-art banner. Regenerate with:
 ///
@@ -70,8 +78,13 @@ const LONG_ABOUT: &str = concat!(
     env!("CARGO_PKG_DESCRIPTION"),
     " · v",
     env!("CARGO_PKG_VERSION"),
-    "\n\nRun `inbx` with no subcommand to launch the TUI directly.",
+    "\n\n",
+    tui_hint!(),
 );
+
+/// [`LONG_ABOUT`] for the man page: without the banner, which roff would
+/// reflow into noise, and without the version, which the page has a section for.
+const MAN_ABOUT: &str = concat!(env!("CARGO_PKG_DESCRIPTION"), ".\n\n", tui_hint!());
 
 #[derive(Parser)]
 #[command(
@@ -84,8 +97,89 @@ struct Cli {
     /// Account to use when no subcommand is given (launches TUI).
     #[arg(long)]
     account: Option<String>,
+    /// Print the shell completion script and exit.
+    #[arg(long, value_name = "SHELL", exclusive = true)]
+    completions: Option<clap_complete::Shell>,
+    /// Print the man page and exit.
+    #[arg(long, exclusive = true)]
+    man: bool,
+    /// Write the man pages of inbx and its subcommands into DIR and exit.
+    /// `inbx sync` is documented in inbx-sync(1), which `inbx-sync --man-dir`
+    /// writes.
+    #[arg(long, value_name = "DIR", exclusive = true)]
+    man_dir: Option<std::path::PathBuf>,
     #[command(subcommand)]
     command: Option<Cmd>,
+}
+
+impl Cli {
+    /// `exclusive = true` refuses other arguments but not a subcommand, so
+    /// that is refused here.
+    fn validate(&self) -> Result<(), clap::Error> {
+        if self.command.is_none() {
+            return Ok(());
+        }
+        for (given, flag) in [
+            (self.completions.is_some(), "--completions <SHELL>"),
+            (self.man, "--man"),
+            (self.man_dir.is_some(), "--man-dir <DIR>"),
+        ] {
+            if given {
+                return Err(Self::command().error(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    format!("the argument '{flag}' cannot be used with a subcommand"),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Write the completion script for `shell` to `out`.
+fn write_completions(shell: clap_complete::Shell, out: &mut impl Write) -> std::io::Result<()> {
+    // `clap_complete` offers hidden subcommands, so the script comes from a
+    // root holding only the visible ones.
+    let full = Cli::command();
+    let mut cmd = clap::Command::new("inbx")
+        .version(env!("CARGO_PKG_VERSION"))
+        .args(full.get_arguments().cloned())
+        .subcommands(
+            full.get_subcommands()
+                .filter(|sub| !sub.is_hide_set())
+                .cloned(),
+        );
+    // `clap_complete` panics when its writer fails, so it writes to memory.
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut cmd, "inbx", &mut script);
+    out.write_all(&script)?;
+    out.flush()
+}
+
+/// The command the man pages are rendered from. `help` has no page to point at.
+fn man_command() -> clap::Command {
+    Cli::command()
+        .long_about(MAN_ABOUT)
+        .disable_help_subcommand(true)
+}
+
+/// Write the man page `inbx.1`, as [`write_man_dir`] writes it, to `out`.
+fn write_man(out: &mut impl Write) -> std::io::Result<()> {
+    clap_mangen::Man::new(man_command()).render(out)?;
+    out.flush()
+}
+
+/// Write `inbx.1` and a page for each subcommand into `dir`, which must exist.
+fn write_man_dir(dir: &Path) -> std::io::Result<()> {
+    // `inbx-sync.1` is the page of the `inbx-sync` binary, and a package
+    // installs the pages of both, so the `sync` subcommand gets none. Hiding it
+    // drops it from `inbx.1` too, which is therefore written again from the
+    // whole command.
+    clap_mangen::generate_to(
+        man_command().mut_subcommand("sync", |sub| sub.hide(true)),
+        dir,
+    )?;
+    clap_mangen::Man::new(man_command()).generate_to(dir)?;
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -293,6 +387,8 @@ enum Cmd {
         notify: bool,
     },
     /// Print shell completion script (bash | zsh | fish | elvish | powershell).
+    // The older spelling of `--completions`, kept for existing users.
+    #[command(hide = true)]
     Completion {
         #[arg(value_parser = clap::value_parser!(clap_complete::Shell))]
         shell: clap_complete::Shell,
@@ -986,6 +1082,22 @@ enum AccountCmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Err(err) = cli.validate() {
+        err.exit();
+    }
+    // These print or write and exit before anything else happens: no log file,
+    // config or terminal.
+    if let Some(shell) = cli.completions {
+        return write_completions(shell, &mut std::io::stdout())
+            .context("failed to write completions");
+    }
+    if cli.man {
+        return write_man(&mut std::io::stdout()).context("failed to write the man page");
+    }
+    if let Some(dir) = &cli.man_dir {
+        return write_man_dir(dir)
+            .with_context(|| format!("failed to write man pages to {}", dir.display()));
+    }
     let tui_mode = matches!(cli.command, None | Some(Cmd::Tui { .. }));
     let _log_guard = init_logging(tui_mode);
     match cli.command {
@@ -1088,12 +1200,8 @@ async fn main() -> Result<()> {
                 folders,
                 notify,
             } => cmd_sync(account, bodies, body_limit, idle_folder, folders, notify).await,
-            Cmd::Completion { shell } => {
-                use clap::CommandFactory;
-                let mut cmd = Cli::command();
-                clap_complete::generate(shell, &mut cmd, "inbx", &mut std::io::stdout());
-                Ok(())
-            }
+            Cmd::Completion { shell } => write_completions(shell, &mut std::io::stdout())
+                .context("failed to write completions"),
             Cmd::Outbox { action } => cmd_outbox(action).await,
             Cmd::Mark {
                 account,
@@ -4270,7 +4378,7 @@ fn format_unix_relative(ts: i64) -> String {
 #[cfg(test)]
 mod cli_tests {
     use super::*;
-    use clap::CommandFactory;
+    use std::collections::BTreeSet;
 
     #[test]
     fn graph_delta_link_waits_for_successful_processing() {
@@ -4369,5 +4477,113 @@ mod cli_tests {
             help.contains(env!("CARGO_PKG_VERSION")),
             "long_help missing CARGO_PKG_VERSION; got:\n{help}"
         );
+    }
+
+    #[test]
+    fn completions_cover_every_shell_and_omit_hidden_subcommands() {
+        const HIDDEN_ABOUT: &str = "Print shell completion script";
+        let full = Cli::command();
+        let hidden = full.find_subcommand("completion").unwrap();
+        assert!(hidden.is_hide_set());
+        let about = hidden.get_about().unwrap().to_string();
+        assert!(about.starts_with(HIDDEN_ABOUT), "got {about:?}");
+
+        for &shell in <clap_complete::Shell as clap::ValueEnum>::value_variants() {
+            let mut script = Vec::new();
+            write_completions(shell, &mut script).unwrap();
+            let script = String::from_utf8(script).unwrap();
+            for expected in ["man-dir", "account", "version", "outbox"] {
+                assert!(script.contains(expected), "{shell}: no {expected}");
+            }
+            assert!(!script.contains(HIDDEN_ABOUT), "{shell}");
+            // Bash scripts carry no descriptions, only the names.
+            if shell == clap_complete::Shell::Bash {
+                assert!(
+                    !script
+                        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                        .any(|word| word == "completion")
+                );
+            }
+        }
+    }
+
+    /// The pages a whole command tree would give: one for `cmd` and one for
+    /// each visible subcommand under it, named after the path to its command.
+    fn man_page_names(cmd: &clap::Command, name: &str, names: &mut BTreeSet<String>) {
+        names.insert(format!("{name}.1"));
+        for sub in cmd.get_subcommands().filter(|sub| !sub.is_hide_set()) {
+            man_page_names(sub, &format!("{name}-{}", sub.get_name()), names);
+        }
+    }
+
+    #[test]
+    fn man_dir_writes_a_page_per_command_but_not_inbx_syncs() {
+        let dir = tempfile::tempdir().unwrap();
+        write_man_dir(dir.path()).unwrap();
+
+        let mut expected = BTreeSet::new();
+        man_page_names(&Cli::command(), "inbx", &mut expected);
+        // The `inbx-sync` binary writes this page and no other, as its own
+        // tests pin, so without it the two sets of pages do not overlap.
+        assert!(expected.remove("inbx-sync.1"));
+        assert!(expected.contains("inbx-contacts-carddav-pull.1"));
+        let written: BTreeSet<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(written, expected);
+
+        for name in &written {
+            let page = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            let title = name.strip_suffix(".1").unwrap();
+            assert!(page.contains(&format!(".TH {title} 1")), "{name}: {page:?}");
+            // Box-drawing and block characters: the banner is made of them.
+            assert!(
+                !page.chars().any(|c| ('\u{2500}'..='\u{259f}').contains(&c)),
+                "{name}: {page}"
+            );
+        }
+    }
+
+    #[test]
+    fn man_prints_the_root_page_man_dir_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        write_man_dir(dir.path()).unwrap();
+        let mut page = Vec::new();
+        write_man(&mut page).unwrap();
+        let page = String::from_utf8(page).unwrap();
+
+        assert_eq!(
+            page,
+            std::fs::read_to_string(dir.path().join("inbx.1")).unwrap()
+        );
+        assert!(page.contains(".TH inbx 1"), "{page}");
+        assert!(page.contains(".TP\ninbx\\-sync(1)\n"), "{page}");
+        assert!(!page.contains(r"inbx\-help(1)"), "{page}");
+        assert!(!page.contains(r"inbx\-completion(1)"), "{page}");
+        assert!(page.contains("launch the TUI directly"), "{page}");
+    }
+
+    #[test]
+    fn man_dir_fails_when_the_directory_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        assert!(write_man_dir(&missing).is_err());
+        assert!(!missing.exists());
+    }
+
+    #[test]
+    fn doc_flags_refuse_other_arguments_and_subcommands() {
+        let flags: [&[&str]; 3] = [&["--completions", "bash"], &["--man"], &["--man-dir", "d"]];
+        for (i, flag) in flags.iter().enumerate() {
+            let parse =
+                |extra: &[&str]| Cli::try_parse_from(["inbx"].iter().chain(*flag).chain(extra));
+            assert!(parse(&[]).unwrap().validate().is_ok(), "{flag:?}");
+            assert!(parse(&["--account", "a"]).is_err(), "{flag:?}");
+            assert!(parse(flags[(i + 1) % flags.len()]).is_err(), "{flag:?}");
+            assert!(parse(&["config"]).unwrap().validate().is_err(), "{flag:?}");
+        }
+        let plain = Cli::try_parse_from(["inbx", "--account", "a", "tui"]).unwrap();
+        assert!(plain.validate().is_ok());
     }
 }

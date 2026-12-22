@@ -10,6 +10,14 @@ patch bumps.
 
 ### Added
 
+- `inbx` and `inbx-sync` take `--completions <SHELL>` (bash, zsh, fish,
+  powershell, elvish), `--man` and `--man-dir <DIR>`, which writes `inbx.1` and
+  a page per subcommand (`inbx-accounts-add.1` and the rest), or `inbx-sync.1`,
+  into an existing directory. `inbx sync` has no page of its own: it runs the
+  same daemon as `inbx-sync`, whose page is `inbx-sync.1`.
+- The AUR (`inbx-bin`), Alpine and Homebrew packages install bash, zsh and fish
+  completions and the man pages of both binaries. `inbx completion <SHELL>`
+  still works but is no longer listed; use `--completions`.
 - TUI: `<Space>R` marks the current folder read — adds `\Seen` on the server for
   every unread message in the loaded list (the most recent 200), then updates
   the local flags in one `mutate_flags` call. Runs as a background task so the
@@ -50,7 +58,7 @@ patch bumps.
   Alpine packages already do.
 - Release: the AUR (`inbx-bin`) and Homebrew jobs render and push their package
   files through the shared `aur-bin` and `brew-tap` actions of
-  `kryptic-sh/actions`, and every shared action is pinned to `v0.8.1`. The
+  `kryptic-sh/actions`, and every shared action is pinned to `v0.9.0`. The
   `pkg/aur/PKGBUILD-bin.in` and `pkg/homebrew/inbx.rb.in` templates are gone:
   the actions generate the files, and check them against the release (checksums,
   asset names, `brew style`) before pushing. Prerelease tags skip both jobs.

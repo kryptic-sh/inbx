@@ -3,10 +3,11 @@
 //! Thin CLI wrapper around the `inbx_sync` library crate. Parses args,
 //! inits logging, binds the IPC server, then hands off to `inbx_sync::run`.
 
+use std::io::Write as _;
 use std::sync::Arc;
 
-use anyhow::Result;
-use clap::Parser;
+use anyhow::{Context as _, Result};
+use clap::{CommandFactory, Parser};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -32,12 +33,40 @@ struct Cli {
     /// Fire desktop notifications on new mail.
     #[arg(long)]
     notify: bool,
+    /// Print the shell completion script and exit.
+    #[arg(long, value_name = "SHELL", exclusive = true)]
+    completions: Option<clap_complete::Shell>,
+    /// Print the man page and exit.
+    #[arg(long, exclusive = true)]
+    man: bool,
+    /// Write the man page of inbx-sync into DIR and exit.
+    #[arg(long, value_name = "DIR", exclusive = true)]
+    man_dir: Option<std::path::PathBuf>,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let _log_guard = init_logging();
     let cli = Cli::parse();
+    // These print or write and exit before anything else happens: no log file,
+    // config or network.
+    if let Some(shell) = cli.completions {
+        // `clap_complete` panics when its writer fails, so it writes to memory.
+        let mut script = Vec::new();
+        clap_complete::generate(shell, &mut Cli::command(), "inbx-sync", &mut script);
+        return std::io::stdout()
+            .write_all(&script)
+            .context("failed to write completions");
+    }
+    if cli.man {
+        return clap_mangen::Man::new(Cli::command())
+            .render(&mut std::io::stdout())
+            .context("failed to write the man page");
+    }
+    if let Some(dir) = &cli.man_dir {
+        return clap_mangen::generate_to(Cli::command(), dir)
+            .with_context(|| format!("failed to write man pages to {}", dir.display()));
+    }
+    let _log_guard = init_logging();
     let cfg = inbx_config::load()?;
 
     let names: Vec<String> = if cli.account.is_empty() {

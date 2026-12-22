@@ -138,7 +138,11 @@ inbx pgp keygen|list|export|sign|verify|encrypt|decrypt|lookup-wkd
 inbx                                  # ratatui TUI (default — no subcommand)
 inbx tui                              # equivalent alias
 inbx sync [--account NAME] [--bodies] [--notify]  # alias for inbx-sync daemon
-inbx completion fish > ~/.config/fish/completions/inbx.fish
+inbx --completions fish > ~/.config/fish/completions/inbx.fish
+inbx --man | man -l -                 # Linux man-db
+inbx --man-dir DIR                    # inbx.1 and a page per subcommand
+                                      # but sync: see inbx-sync(1), which
+                                      # inbx-sync --man-dir DIR writes
 ```
 
 Per account, `[accounts.transport]` picks which protocol the top-level `fetch` /
@@ -170,6 +174,11 @@ apk add --allow-untrusted inbx-*.apk   # download .apk from releases page
 
 Grab the tarball for your platform from the
 [releases page](https://github.com/kryptic-sh/inbx/releases).
+
+The Homebrew, AUR and Alpine packages install bash, zsh and fish completions and
+the man pages of both binaries. Otherwise, `inbx` and `inbx-sync` print them
+with `--completions <SHELL>` (bash, zsh, fish, powershell, elvish) and `--man`,
+and write the man pages into an existing directory with `--man-dir <DIR>`.
 
 ## Features
 

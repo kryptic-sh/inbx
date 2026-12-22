@@ -1,0 +1,83 @@
+//! The completion and man page flags, run through the built binary.
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+/// Runs `inbx` with its home and XDG directories inside `home`, so what it
+/// creates shows up there. Windows resolves its directories without them.
+fn inbx(home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_inbx"))
+        .args(args)
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .current_dir(home)
+        .output()
+        .unwrap()
+}
+
+fn stdout_of(out: Output) -> String {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {stderr}");
+    assert_eq!(stderr, "");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn doc_flags_succeed_and_create_nothing_at_home() {
+    let home = tempfile::tempdir().unwrap();
+    let pages = tempfile::tempdir().unwrap();
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let script = stdout_of(inbx(home.path(), &["--completions", shell]));
+        assert!(!script.is_empty(), "{shell}");
+        if shell == "powershell" {
+            assert!(script.contains("Register-ArgumentCompleter"), "{script}");
+        }
+    }
+    let page = stdout_of(inbx(home.path(), &["--man"]));
+    assert!(page.contains(".TH inbx 1"), "{page}");
+    let dir = pages.path().to_str().unwrap();
+    assert_eq!(stdout_of(inbx(home.path(), &["--man-dir", dir])), "");
+    assert!(pages.path().join("inbx.1").is_file());
+
+    let created: Vec<_> = std::fs::read_dir(home.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(created.is_empty(), "created {created:?}");
+}
+
+#[test]
+fn completion_subcommand_prints_what_the_flag_prints() {
+    let home = tempfile::tempdir().unwrap();
+    let old = inbx(home.path(), &["completion", "fish"]);
+    assert!(old.status.success());
+    let new = stdout_of(inbx(home.path(), &["--completions", "fish"]));
+    assert_eq!(String::from_utf8(old.stdout).unwrap(), new);
+}
+
+#[test]
+fn man_dir_reports_a_missing_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let out = inbx(home.path(), &["--man-dir", "missing"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("failed to write man pages to missing"),
+        "got {stderr:?}"
+    );
+}
+
+#[test]
+fn doc_flags_refuse_a_subcommand() {
+    let home = tempfile::tempdir().unwrap();
+    let out = inbx(home.path(), &["--man", "config"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("cannot be used with a subcommand"),
+        "got {stderr:?}"
+    );
+}
