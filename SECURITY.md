@@ -63,7 +63,7 @@ design decisions:
 
 ## Dependencies
 
-`cargo deny check` runs in CI on every pull request and every push to `main`
-(the `deny` job in `.github/workflows/ci.yml`), covering RUSTSEC advisories and
+`cargo deny check` runs in CI on every pull request and every push to `main` (in
+the `linux` job of `.github/workflows/ci.yml`), covering RUSTSEC advisories and
 the license allow-list in `deny.toml`. There is no cron schedule and no
 automatic issue filing — a vulnerable dependency fails the build.

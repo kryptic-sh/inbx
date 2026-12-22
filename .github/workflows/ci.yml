@@ -40,81 +40,61 @@ concurrency:
     github.ref_type == 'branch') }}
 
 jobs:
-  fmt:
-    name: rustfmt
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          toolchain: stable
-          components: rustfmt
-          cache: false
-      - run: rustup update --no-self-update stable
-      - run: cargo fmt --all --check
-
-  clippy:
-    name: clippy
+  # The checks that run on every OS are one job per OS, because macOS runners
+  # are scarce and a job per check queues for one each time. `rust-checks` runs
+  # clippy, the build, the tests and the doc tests, and a failing check does
+  # not stop the others. Rustfmt, cargo-machete and cargo-deny give the same
+  # verdict on every OS, so only this job runs them. `toolchain: stable`
+  # overrides the version rust-toolchain.toml pins, as `build` does for the
+  # release binaries.
+  linux:
+    name: Linux (fmt, clippy, tests, machete, deny)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
         with:
           toolchain: stable
-          components: clippy
-          cache: false
-      - run: rustup update --no-self-update stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --all-features -- -D warnings
+          all-features: "true"
+          extra-clippy-args: --all-features
+          nextest-args: --no-fail-fast
+          cache-on-failure: "false"
+          fmt: "true"
+          machete: "true"
+          deny: "true"
 
-  deny:
-    name: cargo-deny
-    runs-on: ubuntu-latest
+  # The `linux` job's checks that depend on the OS.
+  windows:
+    name: Windows (clippy, tests)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
         with:
           toolchain: stable
-          cache: false
-      - run: rustup update --no-self-update stable
-      - uses: kryptic-sh/actions/cargo-deny@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+          all-features: "true"
+          extra-clippy-args: --all-features
+          nextest-args: --no-fail-fast
+          cache-on-failure: "false"
 
-  machete:
-    name: cargo-machete
-    runs-on: ubuntu-latest
+  # The `linux` job's checks that depend on the OS.
+  macos:
+    name: macOS (clippy, tests)
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
         with:
           toolchain: stable
-          cache: false
-      - run: rustup update --no-self-update stable
-      - uses: kryptic-sh/actions/machete@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
-
-  test:
-    name: test ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install libdbus-1-dev (Linux only)
-        if: matrix.os == 'ubuntu-latest'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          toolchain: stable
-          cache: false
-      - run: rustup update --no-self-update stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@nextest
-      - run: cargo nextest run --workspace --all-features --no-fail-fast
-      - run: cargo test --workspace --all-features --doc
-      - run: cargo build --workspace --all-features
+          all-features: "true"
+          extra-clippy-args: --all-features
+          nextest-args: --no-fail-fast
+          cache-on-failure: "false"
 
   # A bad tag must fail before anything is public, and the `github-release`
   # job makes the release public. On a v* ref this checks the tag against
@@ -160,7 +140,7 @@ jobs:
   # which runs the tag and changelog checks first.
   build:
     name: Build ${{ matrix.target }} (dry run; publishes on v* tags)
-    needs: [fmt, clippy, deny, machete, test, preflight]
+    needs: [linux, windows, macos, preflight]
     if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     permissions:
@@ -405,12 +385,11 @@ jobs:
   # version, and alpine-apk must build a package from a stand-in tarball. The
   # aur-bin and brew-tap dry runs render and check each channel's file against
   # the current version's release, once it exists. Nothing is created. No
-  # token and no `release` environment; a dry run reads no secret. It does not
-  # need `deny`: no dry run reads the dependency graph.
+  # token and no `release` environment; a dry run reads no secret.
   rehearse-release:
     name: Rehearse the release (dry run; publishes on v* tags)
     if: github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, machete, test]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -504,7 +483,7 @@ jobs:
   # jobs, which run on a v* tag only, are not part of it.
   ci-result:
     name: CI result
-    needs: [fmt, clippy, deny, machete, test, preflight, build, rehearse-release]
+    needs: [linux, windows, macos, preflight, build, rehearse-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

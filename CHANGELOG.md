@@ -74,10 +74,10 @@ patch bumps.
 - The GitHub release notes are the changelog's section for the tag, replacing
   GitHub's generated notes, and a tag whose version does not match `Cargo.toml`
   or whose changelog section is missing now fails before anything is published.
-  The release jobs wait for every check job (`fmt`, `clippy`, `deny`, `machete`
-  and `test`), not only `test`, and the AUR, Homebrew and Alpine jobs run only
-  after the release notes succeed. A `workflow_dispatch` from a branch builds
-  but uploads and publishes nothing.
+  The release jobs wait for every check job (`linux`, `windows` and `macos`),
+  not only the tests, and the AUR, Homebrew and Alpine jobs run only after the
+  release notes succeed. A `workflow_dispatch` from a branch builds but uploads
+  and publishes nothing.
 
 ### Removed
 

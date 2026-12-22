@@ -42,11 +42,12 @@ at v0.1.3 — see the note in `PLAN.md`.
 bumps land freely when new features are useful. Any bump must be logged in
 `CHANGELOG.md` under the version that introduces it.
 
-CI (`.github/workflows/ci.yml`) runs `rustfmt`, `clippy`, `cargo deny check`,
-and the test suite on every PR and every push to `main`. Tests run on
-ubuntu-latest, macos-latest, and windows-latest, on stable only — there is no
-beta or nightly job. The release binaries build as a dry run on every push and
-manual run (not on PRs); publishing them (GitHub release, `.apk`, AUR, Homebrew)
+CI (`.github/workflows/ci.yml`) runs `rustfmt`, `clippy`, `cargo machete`,
+`cargo deny check`, and the test suite on every PR and every push to `main`, in
+one job per OS. `clippy` and the tests run on ubuntu-latest, macos-latest, and
+windows-latest, the rest on ubuntu-latest, all on stable only — there is no beta
+or nightly job. The release binaries build as a dry run on every push and manual
+run (not on PRs); publishing them (GitHub release, `.apk`, AUR, Homebrew)
 happens only on `v*` tags.
 
 ## Pull requests
@@ -57,11 +58,11 @@ happens only on `v*` tags.
   Scope optional.
 - Run before pushing:
   - `cargo fmt --all`
-  - `cargo clippy --all-targets --all-features -- -D warnings`
+  - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
   - `cargo test --workspace --all-features`
 
-  CI runs the same three, except that the test job uses `cargo nextest run` plus
-  a separate `cargo test --doc` pass.
+  CI runs the same three, except that it runs the tests with `cargo nextest run`
+  plus a separate `cargo test --doc` pass.
 
 - New public API needs rustdoc and (where applicable) a `///` example. No crate
   enables `#![deny(missing_docs)]` today, so this is convention, not a lint.
