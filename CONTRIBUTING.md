@@ -100,7 +100,7 @@ sidecars to the GitHub release, then publish the AUR `inbx-bin` package, an
 Alpine `.apk`, and the Homebrew tap formula.
 
 Patch for bug fixes / docs; minor for additive public API; major for breaking
-changes.
+changes (below 1.0, a breaking change bumps the minor).
 
 Since nothing ships to crates.io there is no `cargo yank` path. To withdraw a
 broken release, delete or mark the GitHub release and ship a fixed tag; note the

@@ -79,7 +79,7 @@ inbx/
 ├── SECURITY.md
 ├── PLAN.md
 ├── docs/                      # threat-model.md, perf-budgets.md
-├── pkg/                       # aur/ LICENSE and .gitignore for the AUR repo
+├── pkg/                       # aur/.gitignore for the AUR repo
 └── .github/workflows/         # ci.yml (build + test + release, one file)
 ```
 
