@@ -90,6 +90,19 @@ whose inputs changed, judged from the PR's changed files. Not started.
   first, or the job goes red. Not run yet, so whether it reports others is
   unknown.
 
+## Housekeeping
+
+- **`rustfmt.toml` says `edition = "2021"`, the workspace is edition 2024.**
+  `cargo fmt` passes the crate's own edition, so CI formats as 2024, but an
+  editor or a bare `rustfmt` that reads the file formats by 2021's rules. Drop
+  the line. hjkl has the same.
+- **CONTRIBUTING's MSRV policy says `rust-version` tracks current stable.** It
+  is 1.95 while CI's stable is newer. Decide which is meant, then change the
+  text or the number.
+- **There are two backlogs.** `backlog.md` at the root holds the resolved
+  2026-08-11 sweep. Check it for anything still open, move that here, and delete
+  the file.
+
 ## Dependencies
 
 - **`deny.toml` ignores RUSTSEC-2026-0387 for now.** `crypto-bigint` 0.5 could
