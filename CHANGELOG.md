@@ -32,14 +32,30 @@ patch bumps.
 
 ### Changed
 
+- Packages: the AUR (`inbx-bin`), Alpine and Homebrew packages take their
+  description, licence and homepage from the `inbx` crate's `Cargo.toml`, and
+  the AUR and Alpine packages their maintainer too (only the AUR's changes,
+  below). The description is now "Vim-modal, local-first email client for the
+  terminal" everywhere (with " (binary release)" on the AUR), replacing "inbx —
+  modal-vim email client" on the AUR and Alpine and "Encrypted local-first email
+  client for the terminal" on Homebrew, and the homepage is
+  `https://www.kryptic.sh/projects/inbx/` instead of `https://inbx.kryptic.sh/`.
+  The AUR package's maintainer changes from
+  `kryptic.sh <hello at kryptic dot sh>` to `mxaddict <mxaddict@kryptic.sh>`,
+  and the AUR repository's `LICENSE` is now the 0BSD licence Arch's RFC 40 puts
+  AUR package sources under, in place of a copy of inbx's MIT licence (the
+  package still installs inbx's own `LICENSE`). `inbx --help` and
+  `inbx-sync --help` show their crate's description.
+- Homebrew: the formula installs `inbx-sync` beside `inbx`, as the AUR and
+  Alpine packages already do.
 - Release: the AUR (`inbx-bin`) and Homebrew jobs render and push their package
   files through the shared `aur-bin` and `brew-tap` actions of
-  `kryptic-sh/actions`, and every shared action is pinned to `v0.7.0`. The
+  `kryptic-sh/actions`, and every shared action is pinned to `v0.8.1`. The
   `pkg/aur/PKGBUILD-bin.in` and `pkg/homebrew/inbx.rb.in` templates are gone:
-  the actions generate the same files, and check them against the release
-  (checksums, asset names, `brew style`) before pushing. Prerelease tags skip
-  both jobs. `rehearse-release` dry-runs both on `main` once the current
-  version's release exists.
+  the actions generate the files, and check them against the release (checksums,
+  asset names, `brew style`) before pushing. Prerelease tags skip both jobs.
+  `rehearse-release` dry-runs both on `main` once the current version's release
+  exists.
 - Updated the `hjkl-*` crates to 0.43.4 together (`hjkl-engine`, `hjkl-editor`,
   `hjkl-form` and `hjkl-picker` from 0.3, `hjkl-bonsai` from 0.5,
   `hjkl-clipboard` from 0.5, `hjkl-config` and `hjkl-splash` from 0.2) and

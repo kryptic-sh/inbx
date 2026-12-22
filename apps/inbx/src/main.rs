@@ -66,7 +66,9 @@ use inbx_config::{Account, Config, TlsMode};
 const LONG_ABOUT: &str = concat!(
     "\n",
     include_str!("art.txt"),
-    "\nmodal-vim email client · v",
+    "\n",
+    env!("CARGO_PKG_DESCRIPTION"),
+    " · v",
     env!("CARGO_PKG_VERSION"),
     "\n\nRun `inbx` with no subcommand to launch the TUI directly.",
 );
@@ -75,7 +77,7 @@ const LONG_ABOUT: &str = concat!(
 #[command(
     name = "inbx",
     version,
-    about = "modal-vim email client",
+    about,
     long_about = LONG_ABOUT,
 )]
 struct Cli {

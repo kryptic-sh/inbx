@@ -1,6 +1,6 @@
 [package]
 name = "inbx"
-description = "inbx — modal-vim email client"
+description = "Vim-modal, local-first email client for the terminal"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

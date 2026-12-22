@@ -1,8 +1,8 @@
 # inbx — Email Client Plan
 
-Modal-vim email client. Rust workspace. Reuses the `hjkl-*` stack across the
-TUI, composer, contacts, and config layers. Sibling to `sqeel` (DB client),
-`buffr` (browser), `hjkl` (modal editor lib).
+Vim-modal, local-first email client for the terminal. Rust workspace. Reuses the
+`hjkl-*` stack across the TUI, composer, contacts, and config layers. Sibling to
+`sqeel` (DB client), `buffr` (browser), `hjkl` (modal editor lib).
 
 > **How to read this file.** This is the design index — intent, architecture,
 > and rationale. It is not a feature list. Items that have not shipped are

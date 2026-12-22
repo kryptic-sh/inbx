@@ -1,5 +1,6 @@
 [package]
 name = "inbx-dav"
+description = "inbx DAV: shared CalDAV/CardDAV PROPFIND + XML scrape helpers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -11,7 +11,7 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 #[derive(Parser)]
-#[command(name = "inbx-sync", version, about = "headless inbx sync daemon")]
+#[command(name = "inbx-sync", version, about)]
 struct Cli {
     /// Sync only these accounts. Default: every configured account.
     #[arg(long, num_args = 0..)]

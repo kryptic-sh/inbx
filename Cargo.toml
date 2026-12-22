@@ -24,7 +24,7 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/kryptic-sh/inbx"
-homepage = "https://kryptic.sh"
+homepage = "https://www.kryptic.sh/projects/inbx/"
 authors = ["mxaddict <mxaddict@kryptic.sh>"]
 
 [workspace.dependencies]

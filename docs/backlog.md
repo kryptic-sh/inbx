@@ -25,16 +25,20 @@ whose inputs changed, judged from the PR's changed files. Not started.
 - **Unverified until the next tag: the release jobs use the shared actions.**
   `alpine` (`alpine-apk`), `aur-bin`, `brew-tap`, the tag and changelog check in
   `preflight` and the notes in `github-release` call `kryptic-sh/actions` pinned
-  by commit at `v0.7.0`, as do the `deny`, `machete` and `ci-result` jobs.
-  `rehearse-release` runs the `github-release` and `alpine-apk` dry runs on
-  every push to `main` once `fmt`, `clippy`, `machete` and `test` pass; its
-  `aur-bin` and `brew-tap` dry runs run whenever the current version's release
-  exists (the bump commit's own run, before its tag, skips them). Only a tag run
-  proves the first real publish through `aur-bin` and `brew-tap`, the Alpine job
-  (it builds the `.apk` and uploads it) and the order of the release jobs, and
-  tags cannot be moved. The next release is the proof, checked by hand (the
-  `.apk` is on the release, the notes are the changelog section, the AUR and tap
-  commits landed) until a `release-verify` action exists.
+  by commit at `v0.8.1`, as do the `deny`, `machete` and `ci-result` jobs. From
+  v0.8.0 the channel actions read the package's metadata from the `inbx` crate's
+  `Cargo.toml` with `cargo metadata`, so the first tag run is also the first
+  real publish of that metadata and of the AUR repository's 0BSD `LICENSE` the
+  action now writes. `rehearse-release` runs the `github-release` and
+  `alpine-apk` dry runs on every push to `main` once `fmt`, `clippy`, `machete`
+  and `test` pass; its `aur-bin` and `brew-tap` dry runs run whenever the
+  current version's release exists (the bump commit's own run, before its tag,
+  skips them). Only a tag run proves the first real publish through `aur-bin`
+  and `brew-tap`, the Alpine job (it builds the `.apk` and uploads it) and the
+  order of the release jobs, and tags cannot be moved. The next release is the
+  proof, checked by hand (the `.apk` is on the release, the notes are the
+  changelog section, the AUR and tap commits landed) until a `release-verify`
+  action exists.
 - **The `deny` and `machete` jobs use the shared actions at their default
   versions** (cargo-deny 0.22.3, cargo-machete 0.10.1): `deny.toml` parses on
   0.22.3 (bans, licenses and sources pass), and cargo-machete 0.10.1 already ran
@@ -52,10 +56,6 @@ whose inputs changed, judged from the PR's changed files. Not started.
   `ci-verdict` action), so a skipped or red release job does not fail a named
   check. The release does publish a Windows zip, but no `scoop-bucket` job
   exists yet; adding one is the owner's call.
-- **The Homebrew formula installs only `inbx`.** The old template did, and the
-  generated one keeps it (the action's default `binaries`), while the AUR
-  package installs `inbx` and `inbx-sync`. Whether the tap should install
-  `inbx-sync` too is the owner's call.
 - **The check jobs use toolchain `stable`, not `rust-toolchain.toml`'s 1.95.0.**
   `setup-rust-toolchain` overrides the file in `fmt`, `clippy`, `machete`,
   `test` and now `deny`. A shared rust-setup action is planned, not yet tagged
