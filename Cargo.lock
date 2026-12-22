@@ -2684,7 +2684,7 @@ dependencies = [
 
 [[package]]
 name = "inbx"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2728,7 +2728,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-composer"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "hjkl-clipboard",
@@ -2749,7 +2749,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-config"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "hjkl-config",
  "inbx-pgp",
@@ -2762,7 +2762,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-contacts"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "inbx-config",
@@ -2779,7 +2779,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-dav"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "reqwest",
  "thiserror 2.0.21",
@@ -2787,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-ical"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "icalendar",
  "inbx-dav",
@@ -2801,7 +2801,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-ipc"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-net"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-imap",
  "async-trait",
@@ -2842,7 +2842,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-pgp"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2863,7 +2863,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-render"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "ammonia",
  "async-trait",
@@ -2879,7 +2879,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-store"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "criterion",
  "gethostname 0.5.0",
@@ -2892,7 +2892,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-sync"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "inbx-config",
@@ -2910,7 +2910,7 @@ dependencies = [
 
 [[package]]
 name = "inbx-sync-bin"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "clap",

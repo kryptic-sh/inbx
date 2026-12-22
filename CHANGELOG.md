@@ -8,6 +8,16 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
+0.6.0 and 0.7.0 were tagged, but their release builds failed, so no archives or
+packages were published for them. Upgrading from 0.5.0 also brings the changes
+listed under those two versions, among them `inbx-sync`'s `--folder` becoming
+`--idle-folder`.
+
+**Before upgrading:** read the entries marked **Breaking** below. No change to
+`config.toml`, `theme.toml` or stored passwords and tokens is needed.
+
 ### Added
 
 - `inbx` and `inbx-sync` take `--completions <SHELL>` (bash, zsh, fish,
@@ -15,173 +25,133 @@ patch bumps.
   a page per subcommand (`inbx-accounts-add.1` and the rest), or `inbx-sync.1`,
   into an existing directory. `inbx sync` has no page of its own: it runs the
   same daemon as `inbx-sync`, whose page is `inbx-sync.1`.
+  `inbx completion <SHELL>` still works but is no longer listed.
 - The AUR (`inbx-bin`), Alpine and Homebrew packages install bash, zsh and fish
-  completions and the man pages of both binaries. `inbx completion <SHELL>`
-  still works but is no longer listed; use `--completions`.
-- TUI: `<Space>R` marks the current folder read — adds `\Seen` on the server for
-  every unread message in the loaded list (the most recent 200), then updates
-  the local flags in one `mutate_flags` call. Runs as a background task so the
-  status-line spinner animates. Closes #34.
-- TUI: per-folder unread badge in the sidebar. Folders with unread mail render
-  as `Name  (N)` in the unread accent colour. Closes #32.
-- TUI: relative timestamp on each message row (`12s`, `3m`, `2h`, `4d`), right
-  aligned, with the sender truncated to make room. Closes #27.
-- TUI: status line shows the selected folder's last successful sync as
-  `synced … ago` (or `never synced`), from a per-folder timestamp the store
-  writes only when a complete snapshot applies. The age redraws while idle.
-  Closes #35.
-- Sync: after a complete provider folder discovery, stored folders absent from
-  the listing are removed together with their messages and FTS rows in one
-  transaction. Partial or failed discovery never prunes.
-- IPC: the server sends an immediate `Hello` after each client subscribes,
-  closing the startup race between the TUI's initial load and its event
-  subscription. In-process sync fallback now starts on every platform and also
-  after a daemon disconnect, guarded so only one fallback runs.
+  completions and the man pages of both binaries.
+- TUI: `<Space>R` marks the current folder read: it adds `\Seen` on the server
+  to every unread message in the loaded list (the most recent 200), then updates
+  the local flags.
+- TUI: folders with unread mail show in bold as `Name  (N)`.
+- TUI: each message row shows its age (`12s`, `3m`, `2h`, `4d`).
+- TUI: the status line shows when the selected folder last synced successfully
+  (`synced … ago`, or `never synced`).
 
 ### Changed
 
-- Packages: the AUR (`inbx-bin`), Alpine and Homebrew packages take their
-  description, licence and homepage from the `inbx` crate's `Cargo.toml`, and
-  the AUR and Alpine packages their maintainer too (only the AUR's changes,
-  below). The description is now "Vim-modal, local-first email client for the
-  terminal" everywhere (with " (binary release)" on the AUR), replacing "inbx —
-  modal-vim email client" on the AUR and Alpine and "Encrypted local-first email
-  client for the terminal" on Homebrew, and the homepage is
-  `https://www.kryptic.sh/projects/inbx/` instead of `https://inbx.kryptic.sh/`.
-  The AUR package's maintainer changes from
-  `kryptic.sh <hello at kryptic dot sh>` to `mxaddict <mxaddict@kryptic.sh>`,
-  and the AUR repository's `LICENSE` is now the 0BSD licence Arch's RFC 40 puts
-  AUR package sources under, in place of a copy of inbx's MIT licence (the
-  package still installs inbx's own `LICENSE`). `inbx --help` and
-  `inbx-sync --help` show their crate's description.
-- Homebrew: the formula installs `inbx-sync` beside `inbx`, as the AUR and
-  Alpine packages already do.
-- Release: the AUR (`inbx-bin`) and Homebrew jobs render and push their package
-  files through the shared `aur-bin` and `brew-tap` actions of
-  `kryptic-sh/actions`, and every shared action is pinned to `v0.9.0`. The
-  `pkg/aur/PKGBUILD-bin.in` and `pkg/homebrew/inbx.rb.in` templates are gone:
-  the actions generate the files, and check them against the release (checksums,
-  asset names, `brew style`) before pushing. Prerelease tags skip both jobs.
-  `rehearse-release` dry-runs both on `main` once the current version's release
-  exists.
-- Updated the `hjkl-*` crates to 0.43.4 together (`hjkl-engine`, `hjkl-editor`,
-  `hjkl-form` and `hjkl-picker` from 0.3, `hjkl-bonsai` from 0.5,
-  `hjkl-clipboard` from 0.5, `hjkl-config` and `hjkl-splash` from 0.2) and
-  `ratatui` to 0.30, which brings hjkl's vim-compatibility fixes to the composer
-  body and the form fields. `hjkl-ratatui` is replaced by its successor
-  `hjkl-editor-tui`; keys reach the composer through `hjkl-vim-tui` and the
-  pickers through `hjkl-picker-tui`, and `hjkl-engine-tui`'s
-  `crossterm_to_input` replaces the TUI's own copy of that conversion.
-- Logging: default `EnvFilter` is now
-  `info,html5ever=error,markup5ever=error,ammonia=warn,html2text=warn`.
-  `html5ever` / `markup5ever` logged a WARN per element on every ammonia
-  sanitise pass and drowned the log file. `RUST_LOG` still overrides. Closes
-  #36.
-- Pinned `mlugg/setup-zig` to zig 0.15.1 to skip `build.zig.zon` lookup and fix
-  post-step CI noise.
-- The GitHub release notes are the changelog's section for the tag, replacing
-  GitHub's generated notes, and a tag whose version does not match `Cargo.toml`
-  or whose changelog section is missing now fails before anything is published.
-  The release jobs wait for every check job (`linux`, `windows` and `macos`),
-  not only the tests, and the AUR, Homebrew and Alpine jobs run only after the
-  release notes succeed. A `workflow_dispatch` from a branch builds but uploads
-  and publishes nothing.
+- **Breaking:** the mail index (`index.sqlite` in each account's data directory)
+  is upgraded when 0.8.0 first opens it, and 0.7.0 and older cannot open it
+  afterwards. To be able to go back, copy the account's data directory
+  (`~/.local/share/inbx/<account>/` unless `XDG_DATA_HOME` says otherwise)
+  before upgrading.
+- **Breaking:** sync (the daemon, `inbx sync`, and the TUI when no daemon runs)
+  now removes from the index every folder the server does not list, with its
+  messages; their files stay in the folder's Maildir under the data directory.
+  Mail added by `inbx import`, with this version or an older one, is kept: a
+  folder that holds some stays, with only that mail.
+- **Breaking:** JMAP mailboxes are named by their full path (`Projects/2026`,
+  not `2026`), with a literal `/` in a name written `\/`. Use the full path
+  wherever you pass a folder name. Rows stored under the old short names are
+  removed at the next sync.
+- **Breaking:** on JMAP and Graph accounts, pass `--folder Inbox` to
+  `inbx fetch` and to the other commands that take a folder. The default is
+  `INBOX`, and the next sync removes what `fetch` stored under that name, as the
+  server calls the folder `Inbox`.
+- JMAP and Graph accounts: message UIDs shown by `inbx` change, because stored
+  messages are re-keyed to the full 63-bit hash of the server's ID at the next
+  `inbx fetch` or sync. Update scripts that keep UIDs. `inbx jmap fetch` and
+  `inbx graph fetch` do not re-key, so run `inbx fetch --folder Inbox` first, or
+  messages stored by an older version appear twice until you do.
+- Imported mail, older imports included, has UIDs from 4294967296 up, so that an
+  action on it can no longer reach the server message that had the same UID. It
+  exists only locally: `mark`, `mv`, `cp`, `flag` and the TUI's flag, move and
+  copy keys refuse it, and `<Space>R` skips it.
+- `inbx fetch`, sync and the TUI's `F` list the whole folder on JMAP and Graph
+  accounts, not only the newest messages, so large folders take longer. After a
+  complete listing they remove local messages the server no longer has, on IMAP
+  too (an IMAP `inbx fetch --since` removes none; JMAP and Graph ignore
+  `--since`).
+- The TUI syncs in the background on Windows too when no daemon is running, and
+  starts doing so if the daemon goes away. It reloads as soon as it connects to
+  a daemon.
+- HTML mail is turned into text by `html2text` 0.17 (was 0.13), so its layout
+  can differ.
+- The composer and form fields use `hjkl` 0.43, which brings its
+  vim-compatibility fixes.
+- Logging: the default filter is now
+  `info,html5ever=error,markup5ever=error,ammonia=warn,html2text=warn`, so HTML
+  rendering no longer floods the log file. `RUST_LOG` still overrides it.
+- Packages: the description is now "Vim-modal, local-first email client for the
+  terminal" (with " (binary release)" on the AUR), also in `inbx --help`, and
+  the homepage is `https://www.kryptic.sh/projects/inbx/`. The AUR package's
+  maintainer is `mxaddict <mxaddict@kryptic.sh>`, and the AUR repository's
+  `LICENSE` is the 0BSD licence for package sources (the package still installs
+  inbx's MIT `LICENSE`).
+- Homebrew: the formula installs `inbx-sync` beside `inbx`.
+- Releases: the GitHub release notes are this changelog's section for the
+  version. A prerelease tag (`v1.2.3-rc1`) gets a GitHub release with the
+  archives only: no AUR, Homebrew or Alpine `.apk` package.
 
 ### Removed
 
-- Intel macOS (`x86_64-apple-darwin`): releases no longer ship its archive and
-  checksum, and the Homebrew formula is for Apple Silicon alone
-  (`depends_on arch: :arm64`), so Intel Macs can no longer install it through
-  the tap. macOS is Apple Silicon only from the next release.
+- **Breaking:** Intel macOS (`x86_64-apple-darwin`). From this release there is
+  no archive for it and the Homebrew formula is for Apple Silicon only. The
+  0.5.0 archive stays on its release page, without any of the fixes here.
 
 ### Fixed
 
-- The Alpine `.apk` release package no longer depends on an unpinned
-  `alpine:latest`, whose abuild 3.18 moved its signing keys and packages. It is
-  now built by the shared `alpine-apk` action in a pinned Alpine image and
-  installs the same files (`/usr/bin/inbx`, `/usr/bin/inbx-sync`, the licence
-  and the README). A prerelease tag (`v1.2.3-rc1`) does not build an `.apk`, as
-  an Alpine package version cannot hold a hyphen.
-- **The Homebrew formula loads on Homebrew 7.** Homebrew now loads every formula
-  in a tap for each OS and architecture when it taps it, and this one only had
-  its URLs under `on_macos`, so `brew tap kryptic-sh/tap` failed with "invalid
-  syntax in tap" and no kryptic-sh tool could be installed. The URLs moved out
-  of `on_macos` and `depends_on :macos` keeps the formula macOS-only.
-- Sync: a configured `INBOX` and a discovered `Inbox` no longer sync twice —
-  discovery targets are matched case-insensitively to the provider's canonical
-  folder name.
-- Sync: IMAP, JMAP, and Graph accounts now use their configured provider for
-  folder snapshots. Complete snapshots are validated and applied atomically with
-  database-issued generations, preventing partial, stale, unreserved, or
-  replayed results from pruning newer local state.
-- JMAP and Graph: preserve full opaque message identities, validate complete
-  pagination and provider-level errors, batch JMAP requests to advertised server
-  limits, reject continuation loops, require Graph delta checkpoints, process
-  tombstones in final-occurrence order, and persist delta state only after all
-  message processing succeeds.
-- JMAP: download exact RFC 5322 bodies through the session `downloadUrl`,
-  surface per-object mutation failures, preserve mailbox hierarchy with lossless
-  path escaping, and expunge every deleted-message batch.
-- IMAP: store canonical flag tokens and purge both canonical and legacy deleted
-  tokens locally after successful server expunge.
-- Storage: snapshot reconciliation preserves ambiguous legacy rows, avoids false
-  new-mail notifications for rows it safely rekeys, removes stale FTS entries on
-  message deletion, and batches thread ingestion below SQLite's bind limit.
-- Network hardening: propagate IMAP stream item errors, bound JMAP EventSource
-  records and ManageSieve responses, and require valid bounded ManageSieve
-  post-literal delimiters.
-- IMAP: updated `async-imap` from 0.10 to 0.12 (with `imap-proto` 0.17), so
-  login no longer fails on a server greeting or `LOGIN` reply that contains
-  non-ASCII text such as an en dash, or when an unrelated tagged `NO` response
-  arrives during `LOGIN`.
-- Sync: index downloaded bodies before recording their Maildir paths so failed
-  indexing cannot leave rows marked as completely fetched.
-- Docs: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `PLAN.md`, and
-  `docs/threat-model.md` corrected against the tree — the workspace listings
-  named a nonexistent `inbx-core` crate and omitted `inbx-pgp`, `inbx-dav`,
-  `inbx-ipc`, and `inbx-sync`, and several security claims (sequoia-openpgp,
-  MIME sniffing, `xdg-open` for attachments, a webview HTML sandbox, cron
-  `cargo deny`, insta/proptest/fuzz suites, crates.io publishing) described
-  behaviour the code does not have.
+- Sync: JMAP and Graph accounts sync over their own protocol, not IMAP.
+- Sync: a configured `INBOX` and a discovered `Inbox` no longer sync twice.
+- Sync: a folder listing or header fetch that fails part way is an error,
+  instead of being applied as if complete, and an older fetch that finishes late
+  no longer overwrites a newer one.
+- Sync: a downloaded body is indexed before its file is recorded, so a failed
+  indexing is retried instead of leaving the message marked as fetched.
+- JMAP and Graph: messages are no longer confused by shortened IDs. Pagination
+  is followed to the end and checked, loops are rejected, JMAP requests stay
+  within the server's limits, and a failed change to a message is reported.
+  Graph removals are applied, and the delta position is saved only once all its
+  messages are processed.
+- JMAP: bodies are downloaded as the original message through the session's
+  `downloadUrl` (a server without one is now an error), and expunge removes
+  every deleted message, however many there are.
+- `inbx mark`, `mv` and `flag` accept JMAP and Graph UIDs, which did not fit the
+  old number type.
+- TUI: copy (`y`) on a JMAP or Graph account says it is IMAP-only instead of
+  attempting it over IMAP.
+- TUI: reloading keeps the same folder and message selected.
+- IMAP: flags are stored as `\Seen`, `\Deleted` and so on, and expunge also
+  purges rows stored in the old spelling.
+- IMAP: login no longer fails on a server greeting or `LOGIN` reply with
+  non-ASCII text, or on a tagged `NO` meant for another command.
+- Search no longer keeps index entries for deleted messages, and threading a
+  message with very many references no longer fails.
+- A calendar invite with unclosed components no longer takes exponential time to
+  parse, and HTML with a tab inside `<pre>` past the line width no longer loops
+  forever.
 
 ### Security
 
-- Updated dependencies to clear cargo-deny advisories: `lettre` 0.11.23 to
-  0.11.26 (RUSTSEC-2026-0560 to 0565 and 0665 to 0669), `url` 2.5.8 to 2.5.9
-  (RUSTSEC-2026-0592) and `serde_json` 1.0.154 to 1.0.157 (RUSTSEC-2026-0649,
-  0650 and 0659). `notify-rust` 4.18.2 to 4.19.0 moves to `zbus` 6, so the
-  RUSTSEC-2026-0370 to 0372 ignores are gone from `deny.toml`.
-- Bumped `ammonia` to 4.2.5 (RUSTSEC-2026-0533) — the HTML sanitizer used by
-  `inbx-render` no longer lets mutation XSS through by combining embedded SVG
-  and MathML.
-- Bumped `mail-builder` from 0.4 to 2.0, which drops ASCII control characters
-  from an address when it writes it, so a CR LF in an address can no longer
-  inject header fields into an outgoing message, and keeps bare CR or LF in
-  display names, subjects and parameter values out of the output.
-- Bumped `rustls-webpki` 0.103.15 → 0.103.16 for RUSTSEC-2026-0382 and
-  `webpki-roots` 1.0.7 → 1.0.11 for RUSTSEC-2026-0381, which stop trusting
-  certificate paths through distrusted emSign intermediates and drop the emSign
-  ECC Root CA - G3 (the root store under `reqwest`'s TLS), and `tokio` 1.52.1 →
-  1.54.1 for RUSTSEC-2026-0386 (`AsyncFd::new` and related constructors could
-  violate I/O safety).
-- Bumped `ammonia` to 4.2.4 (RUSTSEC-2021-0157, RUSTSEC-2021-0158,
-  RUSTSEC-2026-0373) — the HTML sanitizer used by `inbx-render` now escapes
-  `url("")` in CSS style attributes, matches the CSS `url` function
-  case-insensitively, and strips the SVG `animateMotion`, `animateTransform` and
-  `animateColor` tags it let through.
-- Bumped `rustls` to 0.23.46 (RUSTSEC-2026-0285, RUSTSEC-2026-0346,
-  RUSTSEC-2026-0348, RUSTSEC-2026-0349) — the TLS stack under IMAP/SMTP
-  (`inbx-net`, `lettre`) and the HTTPS clients no longer accepts TLS 1.3
-  handshake messages across encryption levels, prints TLS secrets in `Debug`
-  output, allocates up to 1 GiB decompressing a certificate before
-  authentication, or lets a ServerHello downgrade later connections to classical
-  key exchange.
-- Bumped `ammonia` to 4.1.4 (RUSTSEC-2026-0213) — the HTML sanitizer used by
-  `inbx-render` no longer passes through XSS via SVG `animate` / `set` animation
-  tags.
-- Bumped `crossbeam-epoch` to 0.9.20 (RUSTSEC-2026-0204) — transitive via
-  `ignore` → `hjkl-picker`; fixes the invalid pointer dereference in the
-  `fmt::Pointer` impl for `Atomic` / `Shared`.
+- A saved attachment can no longer be written outside `~/Downloads/`: the
+  sender's filename was used as a path, so `../../.bashrc` or an absolute path
+  wrote wherever you could.
+- Outgoing mail (`mail-builder` 2.0): a CR LF in an address can no longer inject
+  header fields, and bare CR or LF in display names, subjects and parameter
+  values is kept out of the output.
+- SMTP (`lettre` 0.11.26): a man-in-the-middle can no longer forge server
+  replies on a STARTTLS connection (RUSTSEC-2026-0560); a bare LF or CR in a
+  message can no longer end it early and send SMTP commands (RUSTSEC-2026-0561);
+  a malicious server can no longer crash inbx with a blank `EHLO` line
+  (RUSTSEC-2026-0562) or exhaust its memory with an endless reply
+  (RUSTSEC-2026-0565); and an address with a quoted local part is no longer
+  delivered to a different address (RUSTSEC-2026-0563).
+- TLS: certificate chains through distrusted emSign intermediates are no longer
+  accepted (RUSTSEC-2026-0381, RUSTSEC-2026-0382), and TLS 1.3 handshake
+  messages sent at the wrong encryption level are rejected (RUSTSEC-2026-0285).
+- A malicious server can no longer exhaust memory with an endless JMAP push
+  event or ManageSieve response.
+- The dependency updates also clear advisories, in `ammonia`, `serde_json`,
+  `url` and `tokio` among others, that inbx's use of those crates does not
+  reach.
 
 ## [0.7.0] - 2026-05-06
 
@@ -771,7 +741,8 @@ patch bumps.
   Actions release-plz workflow (publish gated off until first dry-run pass
   clears).
 
-[Unreleased]: https://github.com/kryptic-sh/inbx/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/inbx/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/kryptic-sh/inbx/releases/tag/v0.8.0
 [0.7.0]: https://github.com/kryptic-sh/inbx/releases/tag/v0.7.0
 [0.6.0]: https://github.com/kryptic-sh/inbx/releases/tag/v0.6.0
 [0.5.0]: https://github.com/kryptic-sh/inbx/releases/tag/v0.5.0
