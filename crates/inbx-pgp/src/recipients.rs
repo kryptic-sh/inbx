@@ -1,6 +1,6 @@
 //! Which public key a message to an address is encrypted to.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use pgp::{
     composed::{Deserializable, SignedPublicKey},
@@ -8,22 +8,36 @@ use pgp::{
 };
 
 use crate::{
-    ArmoredKey, PubkeyLookup,
+    ArmoredKey, KeyDirs, PubkeyLookup,
     error::{Error, Result},
 };
 
-/// A recipient's key: the one among the `*.pub.asc` files in `dir` with a user
+/// A recipient's key: the one among the `*.pub.asc` files in `dirs` with a user
 /// ID for the address, or what `fallback` has. A user ID is only its owner's
-/// claim, so when both have a key and they differ, neither is used.
+/// claim, so when two places have a key and they differ, none is used.
 pub struct RecipientKeys<'a> {
-    pub dir: PathBuf,
+    pub dirs: KeyDirs,
     pub fallback: Option<&'a dyn PubkeyLookup>,
 }
 
 #[async_trait::async_trait]
 impl PubkeyLookup for RecipientKeys<'_> {
     async fn lookup(&self, email: &str) -> Result<Option<ArmoredKey>> {
-        let listed = key_in_dir(&self.dir, email)?;
+        let refused = || ambiguous(email, self.dirs.iter());
+        let mut listed: Option<(Fingerprint, ArmoredKey)> = None;
+        for dir in self.dirs.iter() {
+            let Some((fingerprint, key)) = key_in_dir(dir, email)? else {
+                continue;
+            };
+            // Of two copies of one key, the account's own wins.
+            if let Some((first, _)) = &listed {
+                if *first != fingerprint {
+                    return Err(refused());
+                }
+            } else {
+                listed = Some((fingerprint, key));
+            }
+        }
         let other = match self.fallback {
             Some(fallback) => fallback.lookup(email).await?,
             None => None,
@@ -36,12 +50,19 @@ impl PubkeyLookup for RecipientKeys<'_> {
                 .is_ok_and(|(other, _)| other.primary_key.fingerprint() == fingerprint)
         });
         if !agrees {
-            return Err(Error::AmbiguousKey {
-                email: email.to_owned(),
-                dir: self.dir.clone(),
-            });
+            return Err(refused());
         }
         Ok(Some(key))
+    }
+}
+
+fn ambiguous<'a>(email: &str, dirs: impl Iterator<Item = &'a Path>) -> Error {
+    let places: Vec<String> = dirs
+        .map(|dir| format!("{}/*.pub.asc", dir.display()))
+        .collect();
+    Error::AmbiguousKey {
+        email: email.to_owned(),
+        places: places.join(", "),
     }
 }
 
@@ -84,10 +105,7 @@ fn key_in_dir(dir: &Path, email: &str) -> Result<Option<(Fingerprint, ArmoredKey
         if let Some((first, _)) = &found
             && *first != fingerprint
         {
-            return Err(Error::AmbiguousKey {
-                email: email.to_owned(),
-                dir: dir.to_path_buf(),
-            });
+            return Err(ambiguous(email, std::iter::once(dir)));
         }
         found = Some((fingerprint, ArmoredKey(armored)));
     }
@@ -135,7 +153,7 @@ mod tests {
         let bob = key_for(dir.path(), "bob@example.com").await;
         let carol = key_for(dir.path(), "carol@example.com").await;
         let keys = RecipientKeys {
-            dir: dir.path().to_path_buf(),
+            dirs: KeyDirs::only(dir.path().to_path_buf()),
             fallback: None,
         };
         assert_eq!(lookup(&keys, "Bob@Example.com").await, Some(bob));
@@ -150,11 +168,11 @@ mod tests {
         let bob = key_for(dir.path(), "bob@example.com").await;
         let carol = key_for(other.path(), "carol@example.com").await;
         let fallback = RecipientKeys {
-            dir: other.path().to_path_buf(),
+            dirs: KeyDirs::only(other.path().to_path_buf()),
             fallback: None,
         };
         let keys = RecipientKeys {
-            dir: dir.path().to_path_buf(),
+            dirs: KeyDirs::only(dir.path().to_path_buf()),
             fallback: Some(&fallback),
         };
         assert_eq!(lookup(&keys, "bob@example.com").await, Some(bob));
@@ -167,11 +185,11 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         let bob = key_for(dir.path(), "bob@example.com").await;
         let fallback = RecipientKeys {
-            dir: other.path().to_path_buf(),
+            dirs: KeyDirs::only(other.path().to_path_buf()),
             fallback: None,
         };
         let keys = RecipientKeys {
-            dir: dir.path().to_path_buf(),
+            dirs: KeyDirs::only(dir.path().to_path_buf()),
             fallback: Some(&fallback),
         };
         // The same key from both is one key.
@@ -192,7 +210,7 @@ mod tests {
         let bob = key_for(dir.path(), "bob@example.com").await;
         std::fs::create_dir(dir.path().join("broken.pub.asc")).unwrap();
         let keys = RecipientKeys {
-            dir: dir.path().to_path_buf(),
+            dirs: KeyDirs::only(dir.path().to_path_buf()),
             fallback: None,
         };
         assert_eq!(lookup(&keys, "bob@example.com").await, Some(bob));
@@ -204,11 +222,36 @@ mod tests {
         key_for(dir.path(), "bob@example.com").await;
         key_for(dir.path(), "bob@example.com").await;
         let keys = RecipientKeys {
-            dir: dir.path().to_path_buf(),
+            dirs: KeyDirs::only(dir.path().to_path_buf()),
             fallback: None,
         };
         assert!(matches!(
             keys.lookup("bob@example.com").await,
+            Err(Error::AmbiguousKey { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_key_in_either_directory_serves_and_differing_ones_are_refused() {
+        let own = tempfile::tempdir().unwrap();
+        let shared = tempfile::tempdir().unwrap();
+        let bob = key_for(own.path(), "bob@example.com").await;
+        let carol = key_for(shared.path(), "carol@example.com").await;
+        let keys = RecipientKeys {
+            dirs: KeyDirs {
+                own: own.path().to_path_buf(),
+                shared: Some(shared.path().to_path_buf()),
+            },
+            fallback: None,
+        };
+        // The same key in both is one key.
+        std::fs::write(shared.path().join("bob.pub.asc"), &bob).unwrap();
+        assert_eq!(lookup(&keys, "bob@example.com").await, Some(bob));
+        assert_eq!(lookup(&keys, "carol@example.com").await, Some(carol));
+
+        key_for(own.path(), "carol@example.com").await;
+        assert!(matches!(
+            keys.lookup("carol@example.com").await,
             Err(Error::AmbiguousKey { .. })
         ));
     }

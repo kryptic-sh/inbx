@@ -2450,6 +2450,7 @@ async fn prepare_composer_mime(
             .map(str::to_owned)
             .into_iter()
             .chain(keys.unprotected)
+            .chain(keys.picked)
             .collect();
         (raw, (!notices.is_empty()).then(|| notices.join("; ")))
     } else {

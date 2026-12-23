@@ -517,7 +517,7 @@ mod tests {
         assert!(lookup.lookup("new@example.com").await.unwrap().is_none());
 
         let recipients = inbx_pgp::RecipientKeys {
-            dir: "no-such-directory".into(),
+            dirs: inbx_pgp::KeyDirs::only("no-such-directory".into()),
             fallback: Some(&store),
         };
         assert!(

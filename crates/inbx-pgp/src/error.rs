@@ -31,13 +31,12 @@ pub enum Error {
     KeyNotFound(String),
 
     #[error(
-        "more than one key for {email} among {}/*.pub.asc and the confirmed contact \
-         keys; keep one",
-        .dir.display()
+        "more than one key for {email} among {places} and the confirmed contact keys; keep one"
     )]
     AmbiguousKey {
         email: String,
-        dir: std::path::PathBuf,
+        /// The `*.pub.asc` files that were searched.
+        places: String,
     },
 
     #[error("verification failed")]

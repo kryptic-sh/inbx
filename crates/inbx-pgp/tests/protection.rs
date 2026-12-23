@@ -9,7 +9,7 @@ use std::{
 };
 
 use inbx_pgp::{
-    Error, KeyId, KeySource,
+    Error, KeyDirs, KeyId, KeySource,
     inbx_managed::{InbxManagedSource, keygen, protect},
 };
 use pgp::{
@@ -247,4 +247,33 @@ async fn protect_through_a_symlink_locks_the_file_it_points_to() {
 
     assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
     assert!(is_locked_with(&real, PASSPHRASE));
+}
+
+#[tokio::test]
+async fn keys_in_the_shared_directory_are_still_found() {
+    let own = tempfile::tempdir().unwrap();
+    let shared = tempfile::tempdir().unwrap();
+    let (mine, _) = plain_key(own.path()).await;
+    let (older, older_path) = plain_key(shared.path()).await;
+    let src = InbxManagedSource::in_dirs(&KeyDirs {
+        own: own.path().to_path_buf(),
+        shared: Some(shared.path().to_path_buf()),
+    });
+    let listed = |keys: Vec<(KeyId, String)>| -> Vec<String> {
+        keys.into_iter().map(|(key, _)| key.0).collect()
+    };
+    // The shared directory's keys first, as 0.8.0 would have signed with them.
+    let both = [older.0.clone(), mine.0.clone()];
+    assert_eq!(listed(src.list_keys().await.unwrap()), both);
+    src.export_public(&older).await.expect("export");
+    src.sign_detached(&older, b"data").await.expect("sign");
+
+    // A copy in the account's directory is the one used.
+    let name = older_path.file_name().unwrap();
+    std::fs::copy(&older_path, own.path().join(name)).unwrap();
+    protect(&own.path().join(name), PASSPHRASE).unwrap();
+    assert_eq!(src.list_keys().await.unwrap().len(), 2);
+    assert!(!src.is_unprotected(&older).unwrap());
+    let plain: Vec<_> = src.unprotected_keys().unwrap();
+    assert!(plain.iter().any(|(_, path)| *path == older_path));
 }

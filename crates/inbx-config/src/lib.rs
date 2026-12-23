@@ -1,7 +1,10 @@
 pub mod autoconfig;
 pub mod theme;
 
+use std::ffi::OsString;
 use std::path::PathBuf;
+
+use inbx_pgp::KeyDirs;
 
 use serde::{Deserialize, Serialize};
 
@@ -202,6 +205,26 @@ pub fn data_dir() -> Result<PathBuf> {
     Ok(hjkl_config::data_dir("inbx")?)
 }
 
+/// Where `account`'s inbx-managed PGP keys are: `pgp.managed_dir` when set,
+/// else `<data_dir>/<account>/pgp`, with `~/.local/share/inbx/pgp`, which 0.8.0
+/// and older read, searched after it.
+pub fn pgp_key_dirs(account: &str, pgp: &PgpConfig) -> Result<KeyDirs> {
+    if let Some(dir) = &pgp.managed_dir {
+        return Ok(KeyDirs::only(dir.clone()));
+    }
+    Ok(KeyDirs {
+        own: data_dir()?.join(account).join("pgp"),
+        shared: shared_pgp_dir(std::env::var_os("HOME")),
+    })
+}
+
+/// Without a home directory there is none: a temporary directory, which other
+/// users can write to, is no place for keys.
+fn shared_pgp_dir(home: Option<OsString>) -> Option<PathBuf> {
+    let home = PathBuf::from(home.filter(|home| !home.is_empty())?);
+    Some(home.join(".local").join("share").join("inbx").join("pgp"))
+}
+
 pub fn load() -> Result<Config> {
     let path = config_path()?;
     if !path.exists() {
@@ -261,6 +284,27 @@ pub fn delete_refresh_token(account: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pgp_keys_are_written_to_the_accounts_directory() {
+        let dirs = pgp_key_dirs("work", &PgpConfig::default()).unwrap();
+        assert_eq!(dirs.own, data_dir().unwrap().join("work").join("pgp"));
+
+        let set = PgpConfig {
+            managed_dir: Some("keys".into()),
+            ..Default::default()
+        };
+        let dirs = pgp_key_dirs("work", &set).unwrap();
+        assert_eq!(dirs, KeyDirs::only("keys".into()));
+    }
+
+    #[test]
+    fn without_a_home_no_shared_key_directory_is_made_up() {
+        assert_eq!(shared_pgp_dir(None), None);
+        assert_eq!(shared_pgp_dir(Some(OsString::new())), None);
+        let dir = shared_pgp_dir(Some("home".into())).unwrap();
+        assert!(dir.starts_with("home") && dir.ends_with("inbx/pgp"));
+    }
 
     #[test]
     fn config_round_trip() {

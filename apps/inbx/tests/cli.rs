@@ -148,7 +148,26 @@ async fn a_plain_key_is_named_with_the_command_that_protects_it() {
         .await
         .unwrap();
     let before = std::fs::read(&path).unwrap();
-    let config = home.path().join("config/inbx");
+    configure_pgp(
+        home.path(),
+        &format!("managed_dir = \"{}\"", keys.display()),
+    );
+
+    let out = inbx(home.path(), &["pgp", "list", "--account", "test"]);
+    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("inbx pgp protect --account test"),
+        "got {stderr:?}"
+    );
+    // Never rewritten without being asked to.
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+/// An account `test` with inbx-managed keys, configured in `home`.
+#[cfg(unix)]
+fn configure_pgp(home: &Path, pgp: &str) {
+    let config = home.join("config/inbx");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
         config.join("config.toml"),
@@ -162,20 +181,32 @@ username = "me@example.com"
 
 [accounts.pgp]
 key_source = "inbx-managed"
-managed_dir = "{}"
-"#,
-            keys.display()
+{pgp}
+"#
         ),
     )
     .unwrap();
+}
+
+/// The directory keygen writes to, and the one 0.8.0 and older read.
+#[cfg(unix)]
+#[tokio::test]
+async fn keys_are_read_from_both_key_directories() {
+    let home = tempfile::tempdir().unwrap();
+    configure_pgp(home.path(), "");
+    let mut fingerprints = Vec::new();
+    for dir in ["data/inbx/test/pgp", ".local/share/inbx/pgp"] {
+        let dir = home.path().join(dir);
+        let (key, _) = inbx_pgp::inbx_managed::keygen(&dir, "Test", "me@example.com", None)
+            .await
+            .unwrap();
+        fingerprints.push(key.0);
+    }
 
     let out = inbx(home.path(), &["pgp", "list", "--account", "test"]);
     assert!(out.status.success());
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("inbx pgp protect --account test"),
-        "got {stderr:?}"
-    );
-    // Never rewritten without being asked to.
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    for fingerprint in fingerprints {
+        assert!(stdout.contains(&fingerprint), "got {stdout:?}");
+    }
 }

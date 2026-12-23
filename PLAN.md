@@ -284,9 +284,10 @@ its own egui glue.
     `gpg --export`, `gpg --decrypt`, `gpg --sign` — preserves gpg-agent,
     pinentry, smartcard / OpenPGP card support; no private-key extraction.
   - **`inbx-managed`** — keypair lives at `~/.local/share/inbx/<acct>/pgp/`
-    (armored), passphrase in the OS keyring. Crypto runs through `pgp` directly.
-    For users who want a per-account email key separate from their
-    identity-grade GPG key, or who are GPG-free.
+    (armored), the secret key locked with a passphrase that the OS keyring
+    holds. Keys in `~/.local/share/inbx/pgp/` are read too. Crypto runs through
+    `pgp` directly. For users who want a per-account email key separate from
+    their identity-grade GPG key, or who are GPG-free.
 
   Per-account `[accounts.pgp]` block: `key_source = "gnupg" | "inbx-managed"`,
   optional `key_fingerprint` to pick a specific key, optional `managed_dir`

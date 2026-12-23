@@ -28,17 +28,26 @@ pub(crate) fn new_passphrase(
     Ok(passphrase)
 }
 
-/// `pgp`'s key source, which asks on the terminal for a passphrase the keyring
-/// does not have.
-pub(crate) fn key_source(pgp: &PgpConfig) -> inbx_pgp::Result<Box<dyn KeySource>> {
-    match pgp.key_source {
-        KeySourceKind::InbxManaged => Ok(Box::new(
-            InbxManagedSource::new(inbx_pgp::managed_dir(pgp)).with_passphrase_prompt(
-                |fingerprint| ask_terminal(&format!("passphrase for PGP key {fingerprint}: ")),
-            ),
-        )),
-        KeySourceKind::Gnupg => inbx_pgp::key_source_for(pgp),
-    }
+/// `account`'s inbx-managed keys, in both key directories.
+pub(crate) fn managed_source(account: &str, pgp: &PgpConfig) -> Result<InbxManagedSource> {
+    let dirs = inbx_config::pgp_key_dirs(account, pgp)?;
+    Ok(InbxManagedSource::in_dirs(&dirs))
+}
+
+/// `pgp`'s key source for `account`, which asks on the terminal for a passphrase
+/// the keyring does not have.
+pub(crate) fn key_source(account: &str, pgp: &PgpConfig) -> Result<Box<dyn KeySource>> {
+    let source: Box<dyn KeySource> = match pgp.key_source {
+        KeySourceKind::InbxManaged => Box::new(
+            managed_source(account, pgp)?.with_passphrase_prompt(|fingerprint| {
+                ask_terminal(&format!("passphrase for PGP key {fingerprint}: "))
+            }),
+        ),
+        KeySourceKind::Gnupg => {
+            inbx_pgp::key_source_for(pgp, &inbx_config::pgp_key_dirs(account, pgp)?)?
+        }
+    };
+    Ok(source)
 }
 
 /// The command that protects the plain keys of `account`.
@@ -60,29 +69,32 @@ pub(crate) fn unprotected_notice(
     })
 }
 
-/// Warn about each secret key of `sources` that has no passphrase.
-pub(crate) fn warn_unprotected(sources: &[InbxManagedSource], account: &str) {
-    for source in sources {
-        match source.unprotected_keys() {
-            Ok(keys) => {
-                for (key, path) in keys {
-                    eprintln!(
-                        "warning: PGP key {} in {} has no passphrase; run `{}`",
-                        key.0,
-                        path.display(),
-                        protect_command(account)
-                    );
-                }
+/// Warn about each inbx-managed secret key of `account` that has no passphrase.
+pub(crate) fn warn_unprotected(account: &str, pgp: &PgpConfig) {
+    if pgp.key_source != KeySourceKind::InbxManaged {
+        return;
+    }
+    let keys = managed_source(account, pgp)
+        .and_then(|source| source.unprotected_keys().map_err(anyhow::Error::from));
+    match keys {
+        Ok(keys) => {
+            for (key, path) in keys {
+                eprintln!(
+                    "warning: PGP key {} in {} has no passphrase; run `{}`",
+                    key.0,
+                    path.display(),
+                    protect_command(account)
+                );
             }
-            Err(e) => eprintln!("warning: can't check the PGP keys: {e}"),
         }
+        Err(e) => eprintln!("warning: can't check the PGP keys: {e}"),
     }
 }
 
-/// Lock the secret keys of `sources` that have no passphrase, and keep the
+/// Lock the secret keys of `source` that have no passphrase, and keep the
 /// passphrase of every key with `remember`. `only` narrows it to one key.
 pub(crate) async fn protect(
-    sources: &[InbxManagedSource],
+    source: &InbxManagedSource,
     only: Option<&str>,
     mut ask: impl FnMut(&str) -> std::io::Result<String>,
     mut remember: impl FnMut(&KeyId, &str) -> inbx_pgp::Result<()>,
@@ -98,47 +110,45 @@ pub(crate) async fn protect(
     let mut passphrases: HashMap<String, String> = HashMap::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut failed = false;
-    for source in sources {
-        for (key, path) in source.unprotected_keys()? {
-            if !wanted(&key) {
+    for (key, path) in source.unprotected_keys()? {
+        if !wanted(&key) {
+            continue;
+        }
+        seen.insert(key.0.clone());
+        let passphrase = match passphrases.get(&key.0) {
+            Some(passphrase) => Ok(passphrase.clone()),
+            None => {
+                println!("locking key {}", key.0);
+                new_passphrase(&mut ask)
+            }
+        };
+        // One key that can't be locked must not stop the others.
+        let locked = passphrase.and_then(|passphrase| {
+            inbx_managed::protect(&path, &passphrase)?;
+            Ok(passphrase)
+        });
+        let passphrase = match locked {
+            Ok(passphrase) => passphrase,
+            Err(e) => {
+                eprintln!("error: protect {}: {e:#}", path.display());
+                failed = true;
                 continue;
             }
-            seen.insert(key.0.clone());
-            let passphrase = match passphrases.get(&key.0) {
-                Some(passphrase) => Ok(passphrase.clone()),
-                None => {
-                    println!("locking key {}", key.0);
-                    new_passphrase(&mut ask)
-                }
-            };
-            // One key that can't be locked must not stop the others.
-            let locked = passphrase.and_then(|passphrase| {
-                inbx_managed::protect(&path, &passphrase)?;
-                Ok(passphrase)
-            });
-            let passphrase = match locked {
-                Ok(passphrase) => passphrase,
-                Err(e) => {
-                    eprintln!("error: protect {}: {e:#}", path.display());
-                    failed = true;
-                    continue;
-                }
-            };
-            println!("protected {}", path.display());
-            // Kept at once, so that whatever fails later, this key stays usable.
-            // Not if another copy is the one used, which this doesn't open.
-            if source.check_passphrase(&key, &passphrase).is_ok()
-                && let Err(e) = remember(&key, &passphrase)
-            {
-                eprintln!(
-                    "warning: the passphrase of {} is not in the keyring ({e}); `inbx pgp \
-                     sign` and `decrypt` will ask for it, and the TUI cannot use the key until \
-                     this command has kept it there",
-                    key.0
-                );
-            }
-            passphrases.insert(key.0, passphrase);
+        };
+        println!("protected {}", path.display());
+        // Kept at once, so that whatever fails later, this key stays usable.
+        // Not if another copy is the one used, which this doesn't open.
+        if source.check_passphrase(&key, &passphrase).is_ok()
+            && let Err(e) = remember(&key, &passphrase)
+        {
+            eprintln!(
+                "warning: the passphrase of {} is not in the keyring ({e}); `inbx pgp \
+                 sign` and `decrypt` will ask for it, and the TUI cannot use the key until \
+                 this command has kept it there",
+                key.0
+            );
         }
+        passphrases.insert(key.0, passphrase);
     }
 
     // Said here, so that nothing which fails later can leave it out.
@@ -151,27 +161,25 @@ pub(crate) async fn protect(
     }
 
     // Keys locked before, whose passphrase the keyring may lack.
-    for source in sources {
-        for (key, _) in source.list_keys().await? {
-            if !wanted(&key) || !seen.insert(key.0.clone()) {
-                continue;
-            }
-            if matches!(source.keyring_opens(&key), Ok(true)) {
-                println!("{} is protected", key.0);
-                continue;
-            }
-            let kept = ask(&format!("passphrase of PGP key {}: ", key.0))
-                .context("read the passphrase from the terminal")
-                .and_then(|passphrase| {
-                    source.check_passphrase(&key, &passphrase)?;
-                    remember(&key, &passphrase).context("keep the passphrase in the keyring")
-                });
-            match kept {
-                Ok(()) => println!("the keyring has the passphrase of {}", key.0),
-                Err(e) => {
-                    eprintln!("error: protect {}: {e:#}", key.0);
-                    failed = true;
-                }
+    for (key, _) in source.list_keys().await? {
+        if !wanted(&key) || !seen.insert(key.0.clone()) {
+            continue;
+        }
+        if matches!(source.keyring_opens(&key), Ok(true)) {
+            println!("{} is protected", key.0);
+            continue;
+        }
+        let kept = ask(&format!("passphrase of PGP key {}: ", key.0))
+            .context("read the passphrase from the terminal")
+            .and_then(|passphrase| {
+                source.check_passphrase(&key, &passphrase)?;
+                remember(&key, &passphrase).context("keep the passphrase in the keyring")
+            });
+        match kept {
+            Ok(()) => println!("the keyring has the passphrase of {}", key.0),
+            Err(e) => {
+                eprintln!("error: protect {}: {e:#}", key.0);
+                failed = true;
             }
         }
     }
@@ -206,11 +214,11 @@ mod tests {
         let (key, _) = inbx_managed::keygen(dir.path(), "Test", "me@example.com", None)
             .await
             .unwrap();
-        let sources = [InbxManagedSource::new(dir.path().to_path_buf())];
+        let source = InbxManagedSource::new(dir.path().to_path_buf());
         let mut kept = Vec::new();
 
         protect(
-            &sources,
+            &source,
             None,
             |_| Ok("hunter2".to_string()),
             |key, passphrase| {
@@ -222,8 +230,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(kept, [(key.0.clone(), "hunter2".to_string())]);
-        assert!(sources[0].unprotected_keys().unwrap().is_empty());
-        sources[0].check_passphrase(&key, "hunter2").unwrap();
+        assert!(source.unprotected_keys().unwrap().is_empty());
+        source.check_passphrase(&key, "hunter2").unwrap();
     }
 
     #[tokio::test]
@@ -243,11 +251,11 @@ mod tests {
         let mut both = std::fs::read(&broken).unwrap();
         both.extend(std::fs::read(&extra).unwrap());
         std::fs::write(&broken, &both).unwrap();
-        let sources = [InbxManagedSource::new(dir.path().to_path_buf())];
+        let source = InbxManagedSource::new(dir.path().to_path_buf());
         let mut kept = Vec::new();
 
         let result = protect(
-            &sources,
+            &source,
             None,
             |_| Ok("hunter2".to_string()),
             |key, _| {
@@ -270,12 +278,12 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let sources = [InbxManagedSource::new(dir.path().to_path_buf())];
+        let source = InbxManagedSource::new(dir.path().to_path_buf());
         let mut answers = ["one", "two", "hunter2", "hunter2"].into_iter();
         let mut kept = Vec::new();
 
         let result = protect(
-            &sources,
+            &source,
             None,
             |_| Ok(answers.next().expect("asked too often").to_string()),
             |key, _| {
@@ -287,7 +295,7 @@ mod tests {
 
         assert!(result.is_err());
         assert_eq!(kept.len(), 1);
-        assert_eq!(sources[0].unprotected_keys().unwrap().len(), 1);
+        assert_eq!(source.unprotected_keys().unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -296,11 +304,11 @@ mod tests {
         let (key, _) = inbx_managed::keygen(dir.path(), "Test", "me@example.com", None)
             .await
             .unwrap();
-        let sources = [InbxManagedSource::new(dir.path().to_path_buf())];
+        let source = InbxManagedSource::new(dir.path().to_path_buf());
         let mut tried = 0;
 
         protect(
-            &sources,
+            &source,
             None,
             |_| Ok("hunter2".to_string()),
             |_, _| {
@@ -312,8 +320,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(tried, 1);
-        assert!(sources[0].unprotected_keys().unwrap().is_empty());
-        sources[0].check_passphrase(&key, "hunter2").unwrap();
+        assert!(source.unprotected_keys().unwrap().is_empty());
+        source.check_passphrase(&key, "hunter2").unwrap();
     }
 
     #[tokio::test]
@@ -324,11 +332,11 @@ mod tests {
                 .await
                 .unwrap();
         let before = std::fs::read(&path).unwrap();
-        let sources = [InbxManagedSource::new(dir.path().to_path_buf())];
+        let source = InbxManagedSource::new(dir.path().to_path_buf());
         let mut kept = Vec::new();
 
         let mistyped = protect(
-            &sources,
+            &source,
             None,
             |_| Ok("something else".to_string()),
             |key, _| {
@@ -341,7 +349,7 @@ mod tests {
         assert!(kept.is_empty());
 
         protect(
-            &sources,
+            &source,
             None,
             |_| Ok("hunter2".to_string()),
             |key, _| {
@@ -353,5 +361,34 @@ mod tests {
         .unwrap();
         assert_eq!(kept, [key.0]);
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn protect_locks_both_copies_of_a_key_with_one_passphrase() {
+        let own = tempfile::tempdir().unwrap();
+        let shared = tempfile::tempdir().unwrap();
+        let (_, path) = inbx_managed::keygen(own.path(), "Test", "me@example.com", None)
+            .await
+            .unwrap();
+        std::fs::copy(&path, shared.path().join(path.file_name().unwrap())).unwrap();
+        let source = InbxManagedSource::in_dirs(&inbx_pgp::KeyDirs {
+            own: own.path().to_path_buf(),
+            shared: Some(shared.path().to_path_buf()),
+        });
+        let mut answers = ["hunter2", "hunter2"].into_iter();
+
+        protect(
+            &source,
+            None,
+            |_| Ok(answers.next().expect("asked too often").to_string()),
+            |_, _| Ok(()),
+        )
+        .await
+        .unwrap();
+
+        for dir in [own.path(), shared.path()] {
+            let copy = InbxManagedSource::new(dir.to_path_buf());
+            assert!(copy.unprotected_keys().unwrap().is_empty());
+        }
     }
 }

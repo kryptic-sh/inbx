@@ -8,6 +8,7 @@ pub mod config;
 pub mod error;
 pub mod gnupg;
 pub mod inbx_managed;
+mod key_dirs;
 pub mod mime;
 pub mod recipients;
 mod secret_key;
@@ -16,6 +17,7 @@ pub mod wkd;
 
 pub use config::{KeySourceKind, PgpConfig};
 pub use error::{Error, Result};
+pub use key_dirs::KeyDirs;
 pub use recipients::RecipientKeys;
 
 /// Hex fingerprint or short key id.
@@ -81,34 +83,15 @@ pub trait KeySource: Send + Sync {
     async fn decrypt(&self, ciphertext: &Ciphertext) -> Result<(Plaintext, VerifyResult)>;
 }
 
-/// Construct the right [`KeySource`] impl for an account's PGP config.
-pub fn key_source_for(cfg: &PgpConfig) -> Result<Box<dyn KeySource>> {
+/// Construct the right [`KeySource`] impl for an account's PGP config. `dirs`
+/// are where the inbx-managed source finds its keys.
+pub fn key_source_for(cfg: &PgpConfig, dirs: &KeyDirs) -> Result<Box<dyn KeySource>> {
     match cfg.key_source {
         KeySourceKind::Gnupg => {
             // Fail fast if gpg is not available.
             gnupg::which_gpg()?;
             Ok(Box::new(gnupg::GnuPgSource::new()))
         }
-        KeySourceKind::InbxManaged => Ok(Box::new(inbx_managed::InbxManagedSource::new(
-            managed_dir(cfg),
-        ))),
+        KeySourceKind::InbxManaged => Ok(Box::new(inbx_managed::InbxManagedSource::in_dirs(dirs))),
     }
-}
-
-/// The directory [`key_source_for`] reads inbx-managed keys from.
-pub fn managed_dir(cfg: &PgpConfig) -> std::path::PathBuf {
-    // Default: ~/.local/share/inbx/pgp/
-    cfg.managed_dir.clone().unwrap_or_else(dirs_data_dir)
-}
-
-fn dirs_data_dir() -> std::path::PathBuf {
-    std::env::var("HOME")
-        .map(|h| {
-            std::path::PathBuf::from(h)
-                .join(".local")
-                .join("share")
-                .join("inbx")
-                .join("pgp")
-        })
-        .unwrap_or_else(|_| std::path::PathBuf::from("/tmp/inbx-pgp"))
 }

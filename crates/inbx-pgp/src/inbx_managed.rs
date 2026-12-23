@@ -1,6 +1,7 @@
 //! Pure-Rust PGP backend using the `pgp` (rpgp) crate.
 //!
-//! Keys are stored as ASCII-armored files in a per-account directory:
+//! Keys are stored as ASCII-armored files in a per-account directory, and read
+//! from the one the accounts used to share as well (see [`KeyDirs`]):
 //!   `<managed_dir>/<fingerprint>.pub.asc`  — public key
 //!   `<managed_dir>/<fingerprint>.sec.asc`  — secret key, locked with a passphrase
 
@@ -20,7 +21,7 @@ use pgp::{
 use rand::thread_rng;
 
 use crate::{
-    ArmoredKey, Ciphertext, KeyId, KeySource, Plaintext, Signature, VerifyResult,
+    ArmoredKey, Ciphertext, KeyDirs, KeyId, KeySource, Plaintext, Signature, VerifyResult,
     error::{Error, Result},
     secret_key::{has_plain_part, is_locked, kept_passphrase, lock, opens, staged},
     usable::encryption_key,
@@ -55,6 +56,7 @@ fn sole_public_key(armored: &str) -> Result<pgp::composed::SignedPublicKey> {
 /// Backend that stores keys in a local directory and uses rpgp for all crypto.
 pub struct InbxManagedSource {
     pub managed_dir: PathBuf,
+    shared_dir: Option<PathBuf>,
     prompt: Option<PassphrasePrompt>,
 }
 
@@ -62,7 +64,17 @@ impl InbxManagedSource {
     pub fn new(managed_dir: PathBuf) -> Self {
         Self {
             managed_dir,
+            shared_dir: None,
             prompt: None,
+        }
+    }
+
+    /// Keys of `dirs.own` and `dirs.shared`. A file in both is read from
+    /// `own`, while [`KeySource::list_keys`] puts the keys of `shared` first.
+    pub fn in_dirs(dirs: &KeyDirs) -> Self {
+        Self {
+            shared_dir: dirs.shared.clone(),
+            ..Self::new(dirs.own.clone())
         }
     }
 
@@ -76,27 +88,47 @@ impl InbxManagedSource {
         self
     }
 
-    fn sec_path(&self, fingerprint: &str) -> PathBuf {
-        self.managed_dir.join(format!("{fingerprint}.sec.asc"))
+    fn dirs(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.managed_dir.as_path()).chain(self.shared_dir.as_deref())
     }
 
-    /// Load all secret keys found in managed_dir (*.sec.asc).
+    /// The first file called `name` in the key directories.
+    fn find(&self, name: &str) -> Option<PathBuf> {
+        self.dirs()
+            .map(|dir| dir.join(name))
+            .find(|path| path.exists())
+    }
+
+    /// Load all secret keys found in the key directories (*.sec.asc), each
+    /// once: of two copies, the account's own directory wins. Keys of the
+    /// shared directory come first: without `pgp.key_fingerprint` the first key
+    /// signs, and 0.8.0 and older read that directory only.
     fn all_secret_keys(&self) -> Result<Vec<(String, SignedSecretKey)>> {
-        Ok(self
-            .secret_key_files()?
+        let files = self.secret_key_files()?;
+        let shared: std::collections::HashSet<String> = files
+            .iter()
+            .filter(|(path, _)| path.parent() == self.shared_dir.as_deref())
+            .map(|(_, key)| key.primary_key.fingerprint().to_string())
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut keys: Vec<(String, SignedSecretKey)> = files
             .into_iter()
             .map(|(_, key)| (key.primary_key.fingerprint().to_string(), key))
-            .collect())
+            .filter(|(fingerprint, _)| seen.insert(fingerprint.clone()))
+            .collect();
+        // Stable, so each directory keeps the order it is read in.
+        keys.sort_by_key(|(fingerprint, _)| !shared.contains(fingerprint));
+        Ok(keys)
     }
 
-    /// Every secret key file in managed_dir, with the key read from it.
+    /// Every secret key file in the key directories, with the key read from it.
     fn secret_key_files(&self) -> Result<Vec<(PathBuf, SignedSecretKey)>> {
         let mut keys = Vec::new();
-        let entries = match std::fs::read_dir(&self.managed_dir) {
-            Ok(e) => e,
-            Err(_) => return Ok(keys),
-        };
-        for entry in entries.flatten() {
+        let entries = self
+            .dirs()
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flat_map(|entries| entries.flatten());
+        for entry in entries {
             let path = entry.path();
             let name = path
                 .file_name()
@@ -119,8 +151,7 @@ impl InbxManagedSource {
     }
 
     fn load_secret_key(&self, key: &KeyId) -> Result<pgp::composed::SignedSecretKey> {
-        let path = self.sec_path(&key.0);
-        if path.exists() {
+        if let Some(path) = self.find(&format!("{}.sec.asc", key.0)) {
             let (k, _) = pgp::composed::SignedSecretKey::from_armor_file(&path)
                 .map_err(|e| Error::Rpgp(e.to_string()))?;
             return Ok(k);
@@ -238,8 +269,7 @@ impl KeySource for InbxManagedSource {
 
     async fn export_public(&self, key: &KeyId) -> Result<ArmoredKey> {
         // Try loading from a pre-exported .pub.asc file first.
-        let pub_path = self.managed_dir.join(format!("{}.pub.asc", key.0));
-        if pub_path.exists() {
+        if let Some(pub_path) = self.find(&format!("{}.pub.asc", key.0)) {
             let raw = std::fs::read_to_string(&pub_path)?;
             return Ok(ArmoredKey(raw));
         }

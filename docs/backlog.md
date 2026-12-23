@@ -189,8 +189,6 @@ owner approved fixing the PGP ones first; the plan's gate gives the order.
 
 - **Drafts of encrypted mail are uploaded in plain text.** `save_draft` calls
   `to_mime`.
-- **Without `HOME`, keys fall back to `/tmp/inbx-pgp`** (`dirs_data_dir` in
-  `inbx-pgp`), a directory other users can create first.
 - **A server folder name can leave the account directory.** `Store::maildir_for`
   replaces only `/`. On Linux and macOS only a folder named `..` escapes, by one
   level. On Windows `\` allows full traversal.
@@ -209,12 +207,6 @@ Found the same way, on the same tree. Not reproduced.
 - **`inbx send --attach` loses headers.** `rebuild_with_attachments` keeps only
   subject, recipient addresses and text, so `In-Reply-To`, `References` and
   display names are dropped.
-- **`pgp keygen` and the key lookup use different directories.** With
-  `pgp.managed_dir` unset, keygen and `pgp lookup-wkd` write to
-  `<data>/<account>/pgp` (`managed_dir_for`), but `key_source_for` and the TUI's
-  recipient lookup read `~/.local/share/inbx/pgp`, so `pgp list`, sign and
-  decrypt do not find the new key and an encrypted send does not find the
-  looked-up one.
 - **Graph and JMAP sends pass a recipient without an address to the server**
   (`inbx send` on such an account, `inbx graph send`, `inbx jmap send`). SMTP
   refuses it by name. `check_message` cannot run before these sends as it is: it

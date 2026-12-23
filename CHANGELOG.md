@@ -88,6 +88,22 @@ patch bumps.
   and keeps the passphrase of a key in the keyring, for a new machine or a
   keyring that lost it.
 
+### Fixed
+
+- **`inbx pgp keygen` and the commands that read keys used different
+  directories** when `pgp.managed_dir` was unset. A new key, and one fetched by
+  `inbx pgp lookup-wkd`, went to the account's data directory
+  (`<data>/<account>/pgp`), where `pgp list`, signing, decrypting and the TUI's
+  recipient lookup never looked. All of them now use that directory, and still
+  find keys in `~/.local/share/inbx/pgp`; nothing is moved. Without
+  `pgp.key_fingerprint`, a key in that old directory still signs, as before;
+  when there are several keys, the status line after a signed send names the one
+  used, and `inbx pgp keygen` prints the setting that picks the new one. Two
+  different keys for one recipient in the two directories are refused.
+- Without `HOME`, the usual case on Windows, keys were read from
+  `/tmp/inbx-pgp`, which another user could create first. It is no longer read:
+  move keys you put there to the account's `pgp` directory.
+
 ### Changed
 
 - **Breaking:** `inbx pgp keygen` no longer takes `--passphrase`, which other
@@ -98,8 +114,10 @@ patch bumps.
   empty passphrase.
 - **Breaking** (`inbx-pgp` API): `inbx_managed::keygen` takes `Option<&str>`,
   `None` for a key without a passphrase, refuses an empty one, and no longer
-  puts the passphrase in the keyring; `remember_passphrase` does. `Error` has
-  new `PassphraseEmpty` and `PassphraseWrong` variants.
+  puts the passphrase in the keyring; `remember_passphrase` does.
+  `key_source_for` takes the account's `KeyDirs`, `RecipientKeys::dir` is now
+  `dirs`, `Error::AmbiguousKey` names the `places` searched, and `Error` has new
+  `PassphraseEmpty` and `PassphraseWrong` variants.
 
 ## [0.8.0] - 2026-12-23
 

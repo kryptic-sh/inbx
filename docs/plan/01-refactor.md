@@ -307,14 +307,11 @@ In this order:
    `inbx pgp protect` locks it, proving the new file before it replaces the old.
    Such a key counts as exposed, and the docs say what to do.
    `pgp keygen --passphrase` is gone.
-5. (e) The key directory, last, covering both. `pgp.managed_dir` wins when set,
-   else `<data>/<account>/pgp`. A secret key in `~/.local/share/inbx/pgp` moves
-   to the account its user ID names; one that names none stays, with a warning.
-   Public keys in either directory, `lookup-wkd` output included, are read for
-   recipients. Nothing is deleted, and where both directories hold a fingerprint
-   the account's copy wins. The `/tmp/inbx-pgp` fallback goes. Before (b), this
-   fix would make the TUI encrypt to your own key only and report "sent"; today
-   that send fails.
+5. (e) The key directory. Done. `pgp.managed_dir` wins when set, else keys are
+   written to `<data>/<account>/pgp`. Keys in `~/.local/share/inbx/pgp` are
+   still read, for every command and for recipients; nothing is moved or
+   deleted, and where both hold a key the account's copy wins. The
+   `/tmp/inbx-pgp` fallback is gone.
 
 Then a release. Then the refactor.
 

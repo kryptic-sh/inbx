@@ -24,7 +24,8 @@ pub struct PgpConfig {
     pub key_fingerprint: Option<String>,
 
     /// For `InbxManaged`: explicit override of where the keypair lives.
-    /// When `None`, defaults to `~/.local/share/inbx/<account>/pgp/`.
+    /// When `None`, defaults to `<data_dir>/<account>/pgp/`, with
+    /// `~/.local/share/inbx/pgp/` read as well.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_dir: Option<std::path::PathBuf>,
 

@@ -2819,7 +2819,7 @@ async fn cmd_contacts(action: ContactsCmd) -> Result<()> {
             match confirm {
                 Some(fingerprint) => {
                     let source: Box<dyn inbx_pgp::KeySource> = match &acct.pgp {
-                        Some(pgp) => inbx_pgp::key_source_for(pgp)?,
+                        Some(pgp) => pgp_keys::key_source(&acct.name, pgp)?,
                         // Without a PGP config, try it as the built-in backend
                         // would; encrypting reads no key directory.
                         None => Box::new(inbx_pgp::inbx_managed::InbxManagedSource::new(
@@ -3257,26 +3257,6 @@ async fn cmd_sync(
 
 // ── PGP command handlers ──────────────────────────────────────────────────────
 
-/// Resolve the per-account inbx-managed directory.
-/// Uses `pgp.managed_dir` if set; otherwise `<data_dir>/<account>/pgp/`.
-fn managed_dir_for(acct: &inbx_config::Account) -> std::path::PathBuf {
-    if let Some(pgp) = &acct.pgp
-        && let Some(dir) = &pgp.managed_dir
-    {
-        return dir.clone();
-    }
-    inbx_config::data_dir()
-        .map(|d| d.join(&acct.name).join("pgp"))
-        .unwrap_or_else(|_| {
-            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join(".local")
-                .join("share")
-                .join("inbx")
-                .join(&acct.name)
-                .join("pgp")
-        })
-}
-
 async fn cmd_pgp(cmd: PgpCmd) -> Result<()> {
     match cmd {
         PgpCmd::Keygen { account, name } => cmd_pgp_keygen(account, name).await,
@@ -3363,7 +3343,8 @@ async fn cmd_pgp_keygen(account: Option<String>, name_override: Option<String>) 
 
     let passphrase = pgp_keys::new_passphrase(pgp_keys::ask_terminal)?;
 
-    let managed_dir = managed_dir_for(&acct);
+    let pgp = acct.pgp.clone().unwrap_or_default();
+    let managed_dir = inbx_config::pgp_key_dirs(&acct.name, &pgp)?.own;
     let (key_id, sec_path) =
         inbx_pgp::inbx_managed::keygen(&managed_dir, &name, email, Some(&passphrase)).await?;
     if let Err(e) = inbx_pgp::inbx_managed::remember_passphrase(&key_id, &passphrase) {
@@ -3380,23 +3361,20 @@ async fn cmd_pgp_keygen(account: Option<String>, name_override: Option<String>) 
         "\nShare your public key with:\n  inbx pgp export --account {acct_name} --fingerprint {}",
         key_id.0
     );
-    Ok(())
-}
-
-/// The directories that may hold `acct`'s inbx-managed keys: the one keygen
-/// writes to and the one the other commands read.
-fn managed_sources(
-    acct: &inbx_config::Account,
-    pgp: &inbx_pgp::PgpConfig,
-) -> Vec<inbx_pgp::inbx_managed::InbxManagedSource> {
-    if pgp.key_source != inbx_pgp::KeySourceKind::InbxManaged {
-        return Vec::new();
+    // Keys of the old shared directory come first, so a new one may wait to be
+    // named before it signs.
+    use inbx_pgp::KeySource as _;
+    let keys = pgp_keys::managed_source(&acct.name, &pgp)?
+        .list_keys()
+        .await?;
+    if keys.len() > 1 {
+        println!(
+            "\nThere is more than one key. To use this one, set in the account's pgp config:\n  \
+             key_fingerprint = \"{}\"",
+            key_id.0
+        );
     }
-    let mut dirs = vec![managed_dir_for(acct), inbx_pgp::managed_dir(pgp)];
-    dirs.dedup();
-    dirs.into_iter()
-        .map(inbx_pgp::inbx_managed::InbxManagedSource::new)
-        .collect()
+    Ok(())
 }
 
 async fn cmd_pgp_protect(account: Option<String>, fingerprint: Option<String>) -> Result<()> {
@@ -3410,7 +3388,7 @@ async fn cmd_pgp_protect(account: Option<String>, fingerprint: Option<String>) -
         bail!("gpg keeps the keys of this account; set their passphrases with gpg");
     }
     pgp_keys::protect(
-        &managed_sources(acct, pgp),
+        &pgp_keys::managed_source(&acct.name, pgp)?,
         fingerprint.as_deref(),
         pgp_keys::ask_terminal,
         inbx_pgp::inbx_managed::remember_passphrase,
@@ -3427,7 +3405,7 @@ async fn cmd_pgp_list(account: Option<String>) -> Result<()> {
             acct.name
         )
     })?;
-    let src = inbx_pgp::key_source_for(pgp)?;
+    let src = pgp_keys::key_source(&acct.name, pgp)?;
     let keys = src.list_keys().await?;
     if keys.is_empty() {
         println!("(no keys found)");
@@ -3436,7 +3414,7 @@ async fn cmd_pgp_list(account: Option<String>) -> Result<()> {
             println!("{}  {}", key_id.0, uid);
         }
     }
-    pgp_keys::warn_unprotected(&managed_sources(acct, pgp), &acct.name);
+    pgp_keys::warn_unprotected(&acct.name, pgp);
     Ok(())
 }
 
@@ -3447,7 +3425,7 @@ async fn cmd_pgp_export(account: Option<String>, fingerprint: Option<String>) ->
         .pgp
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("no pgp config for account {}", acct.name))?;
-    let src = inbx_pgp::key_source_for(pgp)?;
+    let src = pgp_keys::key_source(&acct.name, pgp)?;
 
     let key_id = fingerprint
         .or_else(|| pgp.key_fingerprint.clone())
@@ -3472,7 +3450,7 @@ async fn cmd_pgp_sign(account: Option<String>, path: std::path::PathBuf) -> Resu
         .pgp
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("no pgp config for account {}", acct.name))?;
-    let src = pgp_keys::key_source(pgp)?;
+    let src = pgp_keys::key_source(&acct.name, pgp)?;
 
     let key_id = pgp
         .key_fingerprint
@@ -3485,7 +3463,7 @@ async fn cmd_pgp_sign(account: Option<String>, path: std::path::PathBuf) -> Resu
         })?;
 
     let data = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-    pgp_keys::warn_unprotected(&managed_sources(acct, pgp), &acct.name);
+    pgp_keys::warn_unprotected(&acct.name, pgp);
     let sig = src.sign_detached(&key_id, &data).await?;
     use std::io::Write as _;
     std::io::stdout().write_all(&sig.0)?;
@@ -3504,7 +3482,7 @@ async fn cmd_pgp_verify(
         .pgp
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("no pgp config for account {}", acct.name))?;
-    let src = inbx_pgp::key_source_for(pgp)?;
+    let src = pgp_keys::key_source(&acct.name, pgp)?;
 
     let data = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
     let sig_bytes =
@@ -3553,7 +3531,7 @@ async fn cmd_pgp_encrypt(
         .pgp
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("no pgp config for account {}", acct.name))?;
-    let src = inbx_pgp::key_source_for(pgp)?;
+    let src = pgp_keys::key_source(&acct.name, pgp)?;
 
     if recipient_paths.is_empty() {
         bail!("at least one --recipient pubkey file is required");
@@ -3590,11 +3568,11 @@ async fn cmd_pgp_decrypt(account: Option<String>, path: std::path::PathBuf) -> R
         .pgp
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("no pgp config for account {}", acct.name))?;
-    let src = pgp_keys::key_source(pgp)?;
+    let src = pgp_keys::key_source(&acct.name, pgp)?;
 
     let raw = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
     let ciphertext = inbx_pgp::Ciphertext(raw);
-    pgp_keys::warn_unprotected(&managed_sources(acct, pgp), &acct.name);
+    pgp_keys::warn_unprotected(&acct.name, pgp);
     let (plain, _verify) = src.decrypt(&ciphertext).await?;
     use std::io::Write as _;
     std::io::stdout().write_all(&plain.0)?;
@@ -3618,7 +3596,8 @@ async fn cmd_pgp_lookup_wkd(
             let out_path = match out {
                 Some(p) => p,
                 None => {
-                    let dir = managed_dir_for(acct);
+                    let pgp = acct.pgp.clone().unwrap_or_default();
+                    let dir = inbx_config::pgp_key_dirs(&acct.name, &pgp)?.own;
                     std::fs::create_dir_all(&dir)
                         .with_context(|| format!("create {}", dir.display()))?;
                     dir.join(format!("{}.pub.asc", key.fingerprint))

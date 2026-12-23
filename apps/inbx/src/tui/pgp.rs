@@ -3,7 +3,6 @@
 use inbx_composer::{Composer, PgpFlags};
 use inbx_config::Account;
 use inbx_contacts::PubkeyLookup;
-use inbx_pgp::inbx_managed::InbxManagedSource;
 
 use crate::pgp_keys;
 
@@ -19,6 +18,8 @@ pub(super) struct PgpKeys {
     pub notice: Option<&'static str>,
     /// Set when the signing key is stored without a passphrase.
     pub unprotected: Option<String>,
+    /// Set when the signing key was picked among several.
+    pub picked: Option<String>,
 }
 
 /// The signing side of an account's PGP: its config, where the keys are, and
@@ -39,7 +40,8 @@ async fn signer_for(
             return Err("pgp: account has no pgp config; run `inbx pgp keygen` first".to_string());
         }
     };
-    let source = inbx_pgp::key_source_for(&pgp_cfg).map_err(|e| e.to_string())?;
+    let dirs = inbx_config::pgp_key_dirs(&account.name, &pgp_cfg).map_err(|e| e.to_string())?;
+    let source = inbx_pgp::key_source_for(&pgp_cfg, &dirs).map_err(|e| e.to_string())?;
 
     let signer = if let Some(fpr) = &pgp_cfg.key_fingerprint {
         inbx_pgp::KeyId(fpr.clone())
@@ -79,16 +81,9 @@ pub(super) async fn keys_for(
     let mut hidden = Vec::new();
     let mut notice = None;
     if composer.pgp.encrypt {
-        let dir = pgp_cfg.managed_dir.clone().unwrap_or_else(|| {
-            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-            std::path::PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("inbx")
-                .join("pgp")
-        });
+        let dirs = inbx_config::pgp_key_dirs(&account.name, &pgp_cfg).map_err(|e| e.to_string())?;
         let keys = inbx_pgp::RecipientKeys {
-            dir,
+            dirs,
             fallback: contacts,
         };
         let (visible, blind) = composer.recipients();
@@ -127,7 +122,7 @@ pub(super) async fn keys_for(
                 "pgp encrypt: no key for {}; put their *.pub.asc in {} or confirm one \
                  with `inbx contacts key`",
                 missing.join(", "),
-                keys.dir.display()
+                keys.dirs.own.display()
             ));
         }
         // So the sender can read what they sent.
@@ -147,13 +142,26 @@ pub(super) async fn keys_for(
         }
     }
 
-    let unprotected = (composer.pgp.sign
-        && pgp_cfg.key_source == inbx_pgp::KeySourceKind::InbxManaged)
-        .then(|| {
-            let source = InbxManagedSource::new(inbx_pgp::managed_dir(&pgp_cfg));
+    let unprotected =
+        if composer.pgp.sign && pgp_cfg.key_source == inbx_pgp::KeySourceKind::InbxManaged {
+            let source =
+                pgp_keys::managed_source(&account.name, &pgp_cfg).map_err(|e| e.to_string())?;
             pgp_keys::unprotected_notice(&source, &signer, &account.name)
-        })
-        .flatten();
+        } else {
+            None
+        };
+
+    // Without a fingerprint the signer is a pick among the keys, so name it.
+    let several = composer.pgp.sign
+        && pgp_cfg.key_fingerprint.is_none()
+        && pgp_cfg.key_source == inbx_pgp::KeySourceKind::InbxManaged
+        && source.list_keys().await.map_err(|e| e.to_string())?.len() > 1;
+    let picked = several.then(|| {
+        format!(
+            "signed with PGP key {}; set pgp.key_fingerprint to choose the key",
+            signer.0
+        )
+    });
 
     Ok(PgpKeys {
         source,
@@ -162,6 +170,7 @@ pub(super) async fn keys_for(
         hidden,
         notice,
         unprotected,
+        picked,
     })
 }
 
@@ -311,6 +320,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn signing_with_one_of_several_keys_names_it_and_the_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut account, _) = account_with_key(dir.path()).await;
+        account.pgp.as_mut().unwrap().key_fingerprint = None;
+        let mut composer = encrypting(&account);
+        composer.pgp.encrypt = false;
+
+        let one = keys_for(&account, &composer, None).await.unwrap();
+        assert_eq!(one.picked, None);
+
+        key_for(dir.path(), "old@example.com").await;
+        let several = keys_for(&account, &composer, None).await.unwrap();
+        let picked = several.picked.expect("a notice");
+        assert!(picked.contains(&several.signer.0), "{picked}");
+        assert!(picked.contains("pgp.key_fingerprint"), "{picked}");
+    }
+
+    #[tokio::test]
     async fn a_recipient_without_a_key_is_refused_by_name() {
         let dir = tempfile::tempdir().unwrap();
         let (account, _) = account_with_key(dir.path()).await;
@@ -344,7 +371,7 @@ mod tests {
         let bob = add_public_key(elsewhere.path(), "bob@example.com").await;
         // Stands in for the contacts store's confirmed keys.
         let contacts = inbx_pgp::RecipientKeys {
-            dir: elsewhere.path().to_path_buf(),
+            dirs: inbx_pgp::KeyDirs::only(elsewhere.path().to_path_buf()),
             fallback: None,
         };
         let composer = encrypting(&account);

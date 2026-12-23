@@ -16,19 +16,19 @@ Terse reference. Covers data inbx owns and the threats the current codebase does
 
 ## Assets
 
-| Asset                     | Location                                                  | Sensitivity                         |
-| ------------------------- | --------------------------------------------------------- | ----------------------------------- |
-| Maildir messages          | `~/.local/share/inbx/<acct>/<folder>/{cur,new,tmp}/`      | high                                |
-| SQLite index + FTS5       | `~/.local/share/inbx/<acct>/index.sqlite`                 | high                                |
-| Contacts + pubkeys        | `~/.local/share/inbx/<acct>/contacts.sqlite`              | high                                |
-| Cached CalDAV events      | `~/.local/share/inbx/<acct>/calendar/<uid>.ics`           | medium                              |
-| Log files                 | `~/.local/share/inbx/log/inbx.YYYY-MM-DD`                 | medium                              |
-| inbx-managed PGP keys     | `~/.local/share/inbx/<acct>/pgp/<fpr>.{pub,sec}.asc`      | critical                            |
-| gnupg keys                | `~/.gnupg/`                                               | critical (managed by gpg, not inbx) |
-| Sync daemon IPC socket    | `$XDG_RUNTIME_DIR/inbx-sync.sock` (`$TMPDIR` on macOS)    | medium                              |
-| OAuth2 refresh tokens     | OS keyring only — never on disk                           | critical                            |
-| App passwords             | OS keyring only — never on disk                           | critical                            |
-| Config (hosts, usernames) | `~/.config/inbx/config.toml`, `~/.config/inbx/theme.toml` | medium                              |
+| Asset                     | Location                                                      | Sensitivity                         |
+| ------------------------- | ------------------------------------------------------------- | ----------------------------------- |
+| Maildir messages          | `~/.local/share/inbx/<acct>/<folder>/{cur,new,tmp}/`          | high                                |
+| SQLite index + FTS5       | `~/.local/share/inbx/<acct>/index.sqlite`                     | high                                |
+| Contacts + pubkeys        | `~/.local/share/inbx/<acct>/contacts.sqlite`                  | high                                |
+| Cached CalDAV events      | `~/.local/share/inbx/<acct>/calendar/<uid>.ics`               | medium                              |
+| Log files                 | `~/.local/share/inbx/log/inbx.YYYY-MM-DD`                     | medium                              |
+| inbx-managed PGP keys     | `~/.local/share/inbx/<acct>/pgp/`, `~/.local/share/inbx/pgp/` | critical                            |
+| gnupg keys                | `~/.gnupg/`                                                   | critical (managed by gpg, not inbx) |
+| Sync daemon IPC socket    | `$XDG_RUNTIME_DIR/inbx-sync.sock` (`$TMPDIR` on macOS)        | medium                              |
+| OAuth2 refresh tokens     | OS keyring only — never on disk                               | critical                            |
+| App passwords             | OS keyring only — never on disk                               | critical                            |
+| Config (hosts, usernames) | `~/.config/inbx/config.toml`, `~/.config/inbx/theme.toml`     | medium                              |
 
 Folder names map to directories with `/` replaced by `.` (Maildir++), so
 `INBOX/Work` lands at `<acct>/INBOX.Work/`.
