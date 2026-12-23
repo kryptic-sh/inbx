@@ -299,7 +299,8 @@ In this order:
    message over SMTP goes through it.
    - Still to do: a draft with encrypt on is refused. Encrypting it to your own
      key comes here or later.
-3. (c) The GnuPG key import.
+3. (c) The GnuPG key import. Done: in both backends each key input holds exactly
+   one key.
 4. (d) The unencrypted secret keys, in both key directories
    (`<data>/<account>/pgp` and `~/.local/share/inbx/pgp`): encrypt them in place
    with the passphrase, asking for one if there is none, and set mode 0600. A

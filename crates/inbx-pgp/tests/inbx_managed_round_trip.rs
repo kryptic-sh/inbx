@@ -1,8 +1,12 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
 use inbx_pgp::{
     ArmoredKey, KeySource,
     inbx_managed::{InbxManagedSource, keygen},
 };
-use pgp::composed::{ArmorOptions, Deserializable, Esk, Message, SignedPublicKey};
+use pgp::{
+    composed::{ArmorOptions, Deserializable, Esk, Message, SignedPublicKey},
+    ser::Serialize,
+};
 
 #[tokio::test]
 async fn sign_verify_round_trip() {
@@ -158,4 +162,41 @@ async fn a_subkey_the_owner_did_not_sign_is_not_encrypted_to() {
     );
 
     assert!(src.encrypt_to(&[forged], &[], b"secret").await.is_err());
+}
+
+#[tokio::test]
+async fn an_input_with_two_keys_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let src = InbxManagedSource::new(dir.clone());
+    let mut blocks = String::new();
+    let mut packets = Vec::new();
+    for email in ["a@example.com", "b@example.com"] {
+        let (key_id, _) = keygen(&dir, "Test", email, "").await.expect("keygen");
+        let armored = src.export_public(&key_id).await.expect("export").0;
+        SignedPublicKey::from_armor_single(armored.as_bytes())
+            .expect("parse")
+            .0
+            .to_writer(&mut packets)
+            .expect("serialize");
+        blocks.push_str(&armored);
+    }
+    let encoded = STANDARD.encode(packets);
+    let lines: Vec<&str> = encoded
+        .as_bytes()
+        .chunks(64)
+        .map(|line| std::str::from_utf8(line).expect("base64 is ASCII"))
+        .collect();
+    let one_block = format!(
+        "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n{}\n-----END PGP PUBLIC KEY BLOCK-----\n",
+        lines.join("\n")
+    );
+
+    for two_keys in [blocks, one_block] {
+        let refused = src
+            .encrypt_to(&[ArmoredKey(two_keys)], &[], b"secret")
+            .await;
+        let why = refused.expect_err("two keys").to_string();
+        assert!(why.contains("exactly one key"), "{why}");
+    }
 }

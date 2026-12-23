@@ -184,9 +184,8 @@ whose inputs changed, judged from the PR's changed files. Not started.
 ## Security bugs
 
 Found by reading the code on 2026-12-23 at `aba39e0`, for the
-[refactor plan](plan/01-refactor.md). The GnuPG one was reproduced with `gpg`
-alone; the rest were not reproduced. None has a test. The owner approved fixing
-the PGP ones first; the plan's gate gives the order.
+[refactor plan](plan/01-refactor.md). None was reproduced. None has a test. The
+owner approved fixing the PGP ones first; the plan's gate gives the order.
 
 - **Drafts of encrypted mail are uploaded in plain text.** `save_draft` calls
   `to_mime`.
@@ -197,10 +196,6 @@ the PGP ones first; the plan's gate gives the order.
   `decrypt` turn a keyring failure into an empty passphrase. Existing keys count
   as exposed. `SECURITY.md` reads as if the passphrase protected them, and
   `docs/threat-model.md` is wrong on the modes: it says `0600` or `0640`.
-- **GnuPG encrypts to the wrong set of keys.** `GnuPgSource::encrypt_to` ignores
-  the result of each key import, so it can encrypt to fewer recipients than
-  asked. It then takes every key it imported, so a file holding two keys
-  encrypts to both.
 - **Without `HOME`, keys fall back to `/tmp/inbx-pgp`** (`dirs_data_dir` in
   `inbx-pgp`), a directory other users can create first.
 - **A server folder name can leave the account directory.** `Store::maildir_for`

@@ -21,6 +21,27 @@ use crate::{
     error::{Error, Result},
 };
 
+/// The one public key in `armored`. Reading only the first of several would
+/// leave recipients out.
+fn sole_public_key(armored: &str) -> Result<pgp::composed::SignedPublicKey> {
+    let refused =
+        || Error::Rpgp("recipient key refused, it does not hold exactly one key".to_string());
+    // A second armored block would not be read at all.
+    if armored.matches("-----BEGIN PGP").count() != 1 {
+        return Err(refused());
+    }
+    let (mut keys, _) = pgp::composed::SignedPublicKey::from_armor_many(armored.as_bytes())
+        .map_err(|e| Error::Rpgp(e.to_string()))?;
+    let key = keys
+        .next()
+        .ok_or_else(refused)?
+        .map_err(|e| Error::Rpgp(e.to_string()))?;
+    if keys.next().is_some() {
+        return Err(refused());
+    }
+    Ok(key)
+}
+
 /// Backend that stores keys in a local directory and uses rpgp for all crypto.
 pub struct InbxManagedSource {
     pub managed_dir: PathBuf,
@@ -217,10 +238,7 @@ impl KeySource for InbxManagedSource {
         let recipients = recipient_pubkeys.iter().map(|key| (key, false));
         let hidden = hidden_pubkeys.iter().map(|key| (key, true));
         for (armored, hide) in recipients.chain(hidden) {
-            let (pubkey, _) = pgp::composed::SignedPublicKey::from_armor_single(BufReader::new(
-                armored.0.as_bytes(),
-            ))
-            .map_err(|e| Error::Rpgp(e.to_string()))?;
+            let pubkey = sole_public_key(&armored.0)?;
 
             // Look for an encryption-capable subkey first; fall back to the
             // primary key. Only a subkey the primary key signed counts: anyone

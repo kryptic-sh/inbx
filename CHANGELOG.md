@@ -54,6 +54,11 @@ patch bumps.
   only the last line of each of those headers; it now keeps them all.
 - Signed and encrypted mail was dated 1970, had no `Message-ID`, and did not
   thread as a reply.
+- **PGP encryption could leave a recipient out, or add one.** With the `gnupg`
+  key source, a key that failed to import was skipped and the message encrypted
+  to the others, and a key file holding two keys encrypted to both. The
+  `inbx-managed` source used only the first of them. Both now refuse a key input
+  that does not hold exactly one key.
 - A reply could be refused because it had switched PGP on for an account that
   cannot use it. It now does so only for an account with a PGP config and a
   signing key; a recipient without a key leaves it on, and the send says so.

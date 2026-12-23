@@ -82,19 +82,35 @@ pub fn which_gpg() -> Result<PathBuf> {
     which::which("gpg").map_err(|_| Error::GpgMissing)
 }
 
-/// The primary-key fingerprints `gpg --status-fd` reported as imported.
-fn imported_fingerprints(status: &[u8]) -> Vec<String> {
-    let mut fingerprints: Vec<String> = Vec::new();
-    for line in String::from_utf8_lossy(status).lines() {
-        // [GNUPG:] IMPORT_OK <reason> <fingerprint>
-        if let Some(rest) = line.strip_prefix("[GNUPG:] IMPORT_OK ")
-            && let Some(fpr) = rest.split_whitespace().nth(1)
-            && !fingerprints.iter().any(|seen| seen == fpr)
-        {
-            fingerprints.push(fpr.to_owned());
+/// The fingerprint of the one key `gpg --status-fd 1 --import` took in. A
+/// failed import would leave a recipient out, and a second key would add one.
+fn sole_imported_key(import: &std::process::Output) -> Result<String> {
+    let refused = |why: &str| {
+        let stderr = String::from_utf8_lossy(&import.stderr);
+        Error::GpgFailed(format!("recipient key refused, {why}: {stderr}"))
+    };
+    if !import.status.success() {
+        return Err(refused("the import failed"));
+    }
+    let status = String::from_utf8_lossy(&import.stdout);
+    let mut fingerprint = None;
+    let mut keys_read = None;
+    for line in status.lines() {
+        // [GNUPG:] <keyword> <args>
+        let mut fields = line.split_whitespace().skip(1);
+        match fields.next() {
+            // IMPORT_OK <reason> <fingerprint>
+            Some("IMPORT_OK") => fingerprint = fields.nth(1),
+            Some("IMPORT_PROBLEM") => return Err(refused("a key could not be imported")),
+            // IMPORT_RES <keys read> ...
+            Some("IMPORT_RES") => keys_read = fields.next(),
+            _ => {}
         }
     }
-    fingerprints
+    match (keys_read, fingerprint) {
+        (Some("1"), Some(fingerprint)) => Ok(fingerprint.to_owned()),
+        _ => Err(refused("it does not hold exactly one key")),
+    }
 }
 
 #[async_trait::async_trait]
@@ -284,7 +300,7 @@ impl KeySource for GnuPgSource {
             "--encrypt".into(),
         ];
 
-        // Import each recipient pubkey and name what it held.
+        // Import each recipient pubkey and name the key it held.
         let recipients = recipient_pubkeys.iter().map(|key| ("--recipient", key));
         let hidden = hidden_pubkeys.iter().map(|key| ("--hidden-recipient", key));
         for (i, (option, key)) in recipients.chain(hidden).enumerate() {
@@ -304,10 +320,8 @@ impl KeySource for GnuPgSource {
                 ])
                 .output()?;
 
-            for fpr in imported_fingerprints(&out.stdout) {
-                encrypt_args.push(option.into());
-                encrypt_args.push(fpr);
-            }
+            encrypt_args.push(option.into());
+            encrypt_args.push(sole_imported_key(&out)?);
         }
 
         let mut child = std::process::Command::new(&gpg)

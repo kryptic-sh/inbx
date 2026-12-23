@@ -169,4 +169,28 @@ Expire-Date: 0
             "{packets}"
         );
     }
+
+    #[tokio::test]
+    async fn every_recipient_input_is_exactly_one_key() {
+        if !gpg_available() {
+            println!("gpg not found on PATH — skipped");
+            return;
+        }
+        let home = home_with_keys(&["a@test.inbx", "b@test.inbx"]);
+        let a = public_keys(home.path(), &["a@test.inbx"]);
+        let b = public_keys(home.path(), &["b@test.inbx"]);
+        let src = GnuPgSource::new();
+        src.encrypt_to(std::slice::from_ref(&a), &[], b"secret")
+            .await
+            .expect("one key per input");
+
+        for refused in [
+            public_keys(home.path(), &["a@test.inbx", "b@test.inbx"]),
+            ArmoredKey(format!("{}{}", a.0, b.0)),
+            ArmoredKey("not a key".into()),
+        ] {
+            let result = src.encrypt_to(&[a.clone(), refused], &[], b"secret").await;
+            assert!(result.is_err());
+        }
+    }
 }
