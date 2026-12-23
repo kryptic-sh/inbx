@@ -188,18 +188,6 @@ Found by reading the code on 2026-12-23 at `aba39e0`, for the
 alone; the rest were not reproduced. None has a test. The owner approved fixing
 the PGP ones first; the plan's gate gives the order.
 
-- **Any sender can replace any contact's PGP key.** `harvest_autocrypt`
-  (`inbx-sync`) and `cmd_fetch` store the `Autocrypt:` key under the header's
-  own `addr=`, and `store_autocrypt` overwrites. `extract_autocrypt_header` also
-  matches the text anywhere in the message. The fix reads headers only, takes
-  exactly one `Autocrypt:` header, requires `addr` to equal the single `From`,
-  and never silently replaces a different fingerprint, since `From` can be
-  forged. Effect today: a stored key turns on encrypt and sign for a reply
-  (`maybe_enable_autocrypt`), so on an account without PGP one mail can block
-  replies to a contact until both are turned off. Harvesting needs `--bodies`
-  (`inbx fetch`, `inbx watch --bodies` or the daemon); the TUI never does it.
-  Releases up to 0.8.0 stored keys unchecked, so stored keys count as unverified
-  until the user confirms them.
 - **TUI encryption picks the wrong recipients.** `prepare_composer_mime`
   encrypts to every `*.pub.asc` in its key directory, not to the message's
   recipients.
@@ -296,8 +284,8 @@ Found the same way, on the same tree. Not reproduced.
   read.
 - **The `gnupg` source may pick someone else's key as signer.** It lists public
   keys, and without `key_fingerprint` the TUI takes the first one as the signer.
-- **Autocrypt is easy to miss.** TUI body fetches never harvest it. With the fix
-  on the `fix/pgp` branch, a daemon without `--notify` only logs a changed key.
+- **Autocrypt is easy to miss.** TUI body fetches never harvest it. A daemon
+  without `--notify` only logs a changed key.
 - **Non-ASCII names and subjects break the headers of signed and encrypted
   mail.** `write_outer_headers` writes `From`, `To`, `Cc` and `Subject` as they
   are, with no RFC 2047 encoding.

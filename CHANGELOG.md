@@ -8,6 +8,28 @@ patch bumps.
 
 ## [Unreleased]
 
+### Security
+
+- **Anyone who could send you mail could set a contact's PGP key** (0.8.0 and
+  older). `inbx fetch --bodies` and the sync daemon took an `Autocrypt:` line
+  from anywhere in a message, its body included, for any address, and it
+  replaced the key stored for that contact. The key is now read only from the
+  sender's own `Autocrypt:` header, for the one address in `From:`, and a stored
+  key is never replaced by another one: you are warned instead. Those versions
+  did not encrypt to stored keys; they only switched signing and encryption on
+  for replies.
+- **Every key already stored is unverified, and is not used until you confirm
+  it.** `inbx contacts key <email>` shows its fingerprint; check it with the
+  contact over another channel, then run
+  `inbx contacts key <email> --confirm <fingerprint>`. It refuses a copy of the
+  key that nothing can be encrypted to. If the key is not theirs,
+  `inbx contacts remove <email>` and fetch their next message.
+- A reply could be refused because it had switched PGP on for an account that
+  cannot use it. It now does so only for an account with a PGP config and a
+  signing key; a recipient without a key leaves it on, and the send says so.
+  `gnupg` accounts now need `pgp.key_fingerprint` set for replies to switch it
+  on.
+
 ## [0.8.0] - 2026-12-23
 
 0.6.0 and 0.7.0 were tagged, but their release builds failed, so no archives or

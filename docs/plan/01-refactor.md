@@ -287,17 +287,10 @@ The owner approved these now. They are fixes, not refactor slices: each lands on
 its own with a test seen to fail. The [backlog](../backlog.md) describes them.
 In this order:
 
-1. (a) The Autocrypt harvest. Releases up to 0.8.0 stored any sender's key
-   unchecked, so a stored key counts as unverified until the user confirms it.
-   - No contacts migration. A key is confirmed when the row has a key and
-     `pgp_seen_unix` is NULL: 0.8.0 always sets the time with a key. This marker
-     sits behind one named function with a comment and a test.
-   - `lookup_pubkey` returns only confirmed keys. An unconfirmed key does
-     nothing, so `maybe_enable_autocrypt` stays off.
-   - The user can confirm a stored key or discard it. Without discard, a planted
-     key keeps the real one out.
-   - Harvesting never touches a confirmed row, and never silently replaces a
-     stored key. A changed key can only be warned about.
+1. (a) The Autocrypt harvest. Done. A key is confirmed when its row has a key
+   and `pgp_seen_unix` is NULL, a marker behind one named function, and only a
+   confirmed key is used. Harvesting never touches a confirmed row and never
+   replaces a stored key.
 2. (b) The TUI's recipients, with the To, Cc and Bcc fixes.
    - Recipient keys come from contact keys the user has confirmed, and from
      `*.pub.asc` files in either key directory (`lookup-wkd` output included)

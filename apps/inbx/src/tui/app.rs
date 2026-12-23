@@ -706,12 +706,17 @@ impl App {
                 .map_err(anyhow::Error::from)
         };
         match result {
-            Ok(c) => {
+            Ok(mut c) => {
+                let unusable = super::pgp::disable_unusable(&self.account, &mut c).await;
                 self.composer = Some(c);
-                self.status = if all {
-                    "compose: reply-all".into()
+                let reply = if all {
+                    "compose: reply-all"
                 } else {
-                    "compose: reply".into()
+                    "compose: reply"
+                };
+                self.status = match unusable {
+                    Some(why) => format!("{reply} (not encrypted: {why})"),
+                    None => reply.into(),
                 };
             }
             Err(e) => {
@@ -2424,75 +2429,9 @@ async fn prepare_composer_mime(
     composer: &inbx_composer::Composer,
 ) -> std::result::Result<Vec<u8>, String> {
     if composer.pgp.sign || composer.pgp.encrypt {
-        let pgp_cfg = match &account.pgp {
-            Some(cfg) => cfg.clone(),
-            None => {
-                return Err(
-                    "pgp: account has no pgp config; run `inbx pgp keygen` first".to_string(),
-                );
-            }
-        };
-        let source = inbx_pgp::key_source_for(&pgp_cfg).map_err(|e| e.to_string())?;
-
-        let signer_key = if let Some(fpr) = &pgp_cfg.key_fingerprint {
-            inbx_pgp::KeyId(fpr.clone())
-        } else {
-            match source.list_keys().await {
-                Ok(keys) if !keys.is_empty() => {
-                    let k = keys.into_iter().next().unwrap().0;
-                    tracing::info!(
-                        "pgp: no key_fingerprint configured; using first key {}",
-                        k.0
-                    );
-                    k
-                }
-                Ok(_) => return Err("pgp: no keys found in managed dir".into()),
-                Err(e) => return Err(format!("pgp: list keys failed: {e}")),
-            }
-        };
-
-        let recipient_pubkeys: Vec<inbx_pgp::ArmoredKey> = if composer.pgp.encrypt {
-            let managed_dir = pgp_cfg.managed_dir.clone().unwrap_or_else(|| {
-                let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-                std::path::PathBuf::from(home)
-                    .join(".local")
-                    .join("share")
-                    .join("inbx")
-                    .join("pgp")
-            });
-            tracing::warn!(
-                "pgp encrypt: loading all pubkeys from {}; \
-                 drop recipient pubkeys into that dir manually for now",
-                managed_dir.display()
-            );
-            let mut keys = Vec::new();
-            if let Ok(entries) = std::fs::read_dir(&managed_dir) {
-                for entry in entries.flatten() {
-                    let p = entry.path();
-                    let name = p
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned();
-                    if name.ends_with(".pub.asc")
-                        && let Ok(raw) = std::fs::read_to_string(&p)
-                    {
-                        keys.push(inbx_pgp::ArmoredKey(raw));
-                    }
-                }
-            }
-            if keys.is_empty() {
-                return Err("pgp encrypt: no recipient pubkeys found in managed_dir; \
-                            drop *.pub.asc files there"
-                    .into());
-            }
-            keys
-        } else {
-            Vec::new()
-        };
-
+        let keys = super::pgp::keys_for(account, composer).await?;
         composer
-            .to_mime_with_pgp(Some(&*source), Some(&signer_key), &recipient_pubkeys)
+            .to_mime_with_pgp(Some(&*keys.source), Some(&keys.signer), &keys.recipients)
             .await
             .map_err(|e| format!("pgp send failed: {e}"))
     } else {

@@ -8,7 +8,7 @@ pub use hjkl_bonsai;
 
 use std::collections::{HashMap, HashSet};
 
-use mail_parser::{MessageParser, MimeHeaders, PartType};
+use mail_parser::{Address, Header, HeaderValue, Message, MessageParser, MimeHeaders, PartType};
 
 pub use inbx_pgp::mime::AutocryptHeader;
 pub use pgp::{SecureKind, SecurityInfo};
@@ -173,34 +173,40 @@ pub async fn render_message_with_pgp(
     Ok(rendered)
 }
 
-/// Extract and parse the first `Autocrypt:` header from a raw message.
+/// The sender's `Autocrypt:` key, read from the message's own headers.
+///
+/// `None` unless the message has one such header and one `From:` header with
+/// one address, and the header's `addr` is that address: anything else would
+/// let a sender hand in a key for someone else.
 fn extract_autocrypt_header(raw: &[u8]) -> Option<AutocryptHeader> {
-    let s = std::str::from_utf8(raw).ok()?;
-    // Find "Autocrypt:" header (case-insensitive, at start of line).
-    let lower = s.to_ascii_lowercase();
-    let needle = "autocrypt:";
-    let pos = lower.find(needle)?;
-    let after = &s[pos + needle.len()..];
-    // Collect the full (possibly folded) header value up to a non-folded newline.
-    let mut value = String::new();
-    let mut chars = after.chars().peekable();
-    loop {
-        let line: String = chars.by_ref().take_while(|&c| c != '\n').collect();
-        // Strip trailing CR if any.
-        let line = line.trim_end_matches('\r');
-        value.push_str(line);
-        // If next char is whitespace it's a fold continuation.
-        if chars
-            .peek()
-            .map(|c| *c == ' ' || *c == '\t')
-            .unwrap_or(false)
-        {
-            value.push('\n');
-        } else {
-            break;
-        }
+    let parsed = MessageParser::default().parse(raw)?;
+    let header = only_header(&parsed, "Autocrypt")?;
+    let value = raw.get(header.offset_start()..header.offset_end())?;
+    let value = std::str::from_utf8(value).ok()?;
+    let autocrypt = inbx_pgp::mime::parse_autocrypt_header(value.trim()).ok()?;
+
+    let HeaderValue::Address(Address::List(senders)) = only_header(&parsed, "From")?.value() else {
+        return None;
+    };
+    let [sender] = senders.as_slice() else {
+        return None;
+    };
+    sender
+        .address()?
+        .eq_ignore_ascii_case(&autocrypt.addr)
+        .then_some(autocrypt)
+}
+
+/// The header called `name`, when the message has exactly one.
+fn only_header<'a, 'x>(message: &'a Message<'x>, name: &str) -> Option<&'a Header<'x>> {
+    let mut matches = message
+        .headers()
+        .iter()
+        .filter(|h| h.name().eq_ignore_ascii_case(name));
+    match (matches.next(), matches.next()) {
+        (Some(header), None) => Some(header),
+        _ => None,
     }
-    inbx_pgp::mime::parse_autocrypt_header(value.trim()).ok()
 }
 
 /// Extract the first From: address from a raw message.

@@ -17,6 +17,7 @@ use ratatui::backend::CrosstermBackend;
 mod app;
 mod binds;
 mod keys;
+mod pgp;
 mod picker;
 mod render;
 mod splash;

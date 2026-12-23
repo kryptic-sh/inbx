@@ -59,3 +59,68 @@ async fn render_surfaces_autocrypt_header() {
         "fingerprint should round-trip"
     );
 }
+
+/// Alice's `Autocrypt:` header, and her key's fingerprint.
+async fn alice_header() -> (String, String) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+        .await
+        .unwrap();
+    let armored = InbxManagedSource::new(dir)
+        .export_public(&key_id)
+        .await
+        .unwrap();
+    let value = autocrypt_header_value("alice@example.com", &armored.0, false).unwrap();
+    (format!("Autocrypt: {value}\r\n"), key_id.0.to_lowercase())
+}
+
+/// The key harvested from a message made of `headers` and `body`.
+async fn harvested(headers: &str, body: &str) -> Option<String> {
+    let raw = format!("{headers}Subject: hi\r\n\r\n{body}\r\n");
+    render_message_with_pgp(raw.as_bytes(), RemotePolicy::Block, None, None)
+        .await
+        .unwrap()
+        .autocrypt
+        .map(|ac| ac.fingerprint)
+}
+
+#[tokio::test]
+async fn a_key_is_taken_from_the_senders_own_header() {
+    let (autocrypt, fingerprint) = alice_header().await;
+    let headers = format!("From: Alice <Alice@Example.com>\r\n{autocrypt}");
+    assert_eq!(harvested(&headers, "hello").await, Some(fingerprint));
+}
+
+#[tokio::test]
+async fn a_header_quoted_in_the_body_is_not_a_key() {
+    let (autocrypt, _) = alice_header().await;
+    let headers = "From: alice@example.com\r\n";
+    assert_eq!(harvested(headers, &autocrypt).await, None);
+}
+
+#[tokio::test]
+async fn a_key_for_another_address_than_from_is_refused() {
+    let (autocrypt, _) = alice_header().await;
+    let headers = format!("From: mallory@example.com\r\n{autocrypt}");
+    assert_eq!(harvested(&headers, "hello").await, None);
+}
+
+#[tokio::test]
+async fn two_autocrypt_headers_give_no_key() {
+    let (autocrypt, _) = alice_header().await;
+    let headers = format!("From: alice@example.com\r\n{autocrypt}{autocrypt}");
+    assert_eq!(harvested(&headers, "hello").await, None);
+}
+
+#[tokio::test]
+async fn a_key_needs_a_single_sender() {
+    let (autocrypt, _) = alice_header().await;
+    for from in [
+        "From: alice@example.com, mallory@example.com\r\n",
+        "From: alice@example.com\r\nFrom: alice@example.com\r\n",
+    ] {
+        let headers = format!("{from}{autocrypt}");
+        assert_eq!(harvested(&headers, "hello").await, None, "{from:?}");
+    }
+}

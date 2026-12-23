@@ -19,6 +19,8 @@ pub enum Error {
     Migrate(#[from] sqlx::migrate::MigrateError),
     #[error("config: {0}")]
     Config(#[from] inbx_config::Error),
+    #[error("cannot encrypt to the stored key: {0}")]
+    UnusableKey(#[source] inbx_pgp::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -32,6 +34,31 @@ pub struct Contact {
     pub pgp_pubkey: Option<String>,
     pub pgp_fingerprint: Option<String>,
     pub pgp_seen_unix: Option<i64>,
+}
+
+/// What [`ContactsStore::store_autocrypt`] did with the offered key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Harvest {
+    /// The contact's stored key has the offered fingerprint.
+    Stored,
+    /// The contact has another key, which stays.
+    KeptOther { fingerprint: String },
+}
+
+/// The PGP key stored for a contact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredKey {
+    pub fingerprint: String,
+    /// The user confirmed the fingerprint. An unconfirmed key is whatever some
+    /// message claimed, so nothing is encrypted to it.
+    pub confirmed: bool,
+}
+
+/// The SQL condition that marks a confirmed key: there is one, and no time it
+/// was last seen. Harvesting always records the time, as 0.8.0 did, so only
+/// [`ContactsStore::confirm_key`] makes a row match.
+const fn confirmed_sql() -> &'static str {
+    "(contacts.pgp_pubkey IS NOT NULL AND contacts.pgp_seen_unix IS NULL)"
 }
 
 pub struct ContactsStore {
@@ -199,41 +226,123 @@ impl ContactsStore {
         Ok(res.rows_affected() > 0)
     }
 
-    /// Store / update an Autocrypt-harvested pubkey for an email.
-    /// Bumps `pgp_seen_unix` to NOW. Creates the contact row if missing.
+    /// Store an Autocrypt-harvested pubkey for an email, unconfirmed. Creates
+    /// the contact row if missing.
+    ///
+    /// Anyone can put any `From:` on a message, so a stored key never gives
+    /// way to another fingerprint, and a confirmed one is not rewritten at
+    /// all.
     pub async fn store_autocrypt(
         &self,
         email: &str,
         armored_pubkey: &str,
         fingerprint: &str,
-    ) -> Result<()> {
+    ) -> Result<Harvest> {
         let now = unix_now();
-        sqlx::query(
+        let confirmed = confirmed_sql();
+        let written = sqlx::query(&format!(
             "INSERT INTO contacts (email, name, frecency_count, last_used_unix, pgp_pubkey, pgp_fingerprint, pgp_seen_unix)
              VALUES (?1, NULL, 0, ?2, ?3, ?4, ?2)
              ON CONFLICT(email) DO UPDATE SET
                 pgp_pubkey      = excluded.pgp_pubkey,
                 pgp_fingerprint = excluded.pgp_fingerprint,
-                pgp_seen_unix   = excluded.pgp_seen_unix",
-        )
+                pgp_seen_unix   = excluded.pgp_seen_unix
+             WHERE contacts.pgp_pubkey IS NULL
+                OR (NOT {confirmed}
+                    AND contacts.pgp_fingerprint = excluded.pgp_fingerprint COLLATE NOCASE)"
+        ))
         .bind(email)
         .bind(now)
         .bind(armored_pubkey)
         .bind(fingerprint)
         .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await?
+        .rows_affected();
+        if written == 0
+            && let Some(stored) = self.stored_key(email).await?
+            && !stored.fingerprint.eq_ignore_ascii_case(fingerprint)
+        {
+            return Ok(Harvest::KeptOther {
+                fingerprint: stored.fingerprint,
+            });
+        }
+        Ok(Harvest::Stored)
     }
 
-    /// Look up the stored ASCII-armored pubkey for `email`.
-    /// Returns `None` if the contact has no stored key.
+    /// The fingerprint of the key stored for `email`, confirmed or not.
+    pub async fn stored_key(&self, email: &str) -> Result<Option<StoredKey>> {
+        let confirmed = confirmed_sql();
+        let row: Option<(String, bool)> = sqlx::query_as(&format!(
+            "SELECT pgp_fingerprint, {confirmed} FROM contacts
+             WHERE email = ?1 COLLATE NOCASE
+               AND pgp_pubkey IS NOT NULL AND pgp_fingerprint IS NOT NULL"
+        ))
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(fingerprint, confirmed)| StoredKey {
+            fingerprint,
+            confirmed,
+        }))
+    }
+
+    /// Mark the key stored for `email` as the contact's own. `false` when the
+    /// stored fingerprint is not `fingerprint` (spaces and case are ignored).
+    ///
+    /// A test message is first encrypted to the stored copy with `source`: one
+    /// stripped of its encryption subkey keeps the fingerprint, and confirming
+    /// it would make every reply fail.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnusableKey`] when nothing can be encrypted to the stored copy.
+    pub async fn confirm_key(
+        &self,
+        email: &str,
+        fingerprint: &str,
+        source: &dyn inbx_pgp::KeySource,
+    ) -> Result<bool> {
+        let fingerprint: String = fingerprint.split_whitespace().collect();
+        let row: Option<(String,)> = sqlx::query_as(
+            "SELECT pgp_pubkey FROM contacts
+             WHERE email = ?1 COLLATE NOCASE
+               AND pgp_pubkey IS NOT NULL AND pgp_fingerprint = ?2 COLLATE NOCASE",
+        )
+        .bind(email)
+        .bind(fingerprint)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((armored,)) = row else {
+            return Ok(false);
+        };
+        source
+            .encrypt_to(&[inbx_pgp::ArmoredKey(armored.clone())], b"test")
+            .await
+            .map_err(Error::UnusableKey)?;
+        // Only the copy that was tested: a harvest may have replaced it since.
+        let res = sqlx::query(
+            "UPDATE contacts SET pgp_seen_unix = NULL
+             WHERE email = ?1 COLLATE NOCASE AND pgp_pubkey = ?2",
+        )
+        .bind(email)
+        .bind(armored)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    /// The confirmed ASCII-armored pubkey for `email`. A key that was only
+    /// harvested is not returned.
     pub async fn lookup_pubkey(&self, email: &str) -> Result<Option<String>> {
-        let row: Option<(Option<String>,)> =
-            sqlx::query_as("SELECT pgp_pubkey FROM contacts WHERE email = ?1 COLLATE NOCASE")
-                .bind(email)
-                .fetch_optional(&self.pool)
-                .await?;
-        Ok(row.and_then(|(key,)| key))
+        let confirmed = confirmed_sql();
+        let row: Option<(String,)> = sqlx::query_as(&format!(
+            "SELECT pgp_pubkey FROM contacts
+             WHERE email = ?1 COLLATE NOCASE AND {confirmed}"
+        ))
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(key,)| key))
     }
 }
 
@@ -316,6 +425,60 @@ mod tests {
         assert_eq!(a, stable_uid_for("ALICE@EXAMPLE.COM"));
     }
 
+    /// Encrypts to every key but `"no-subkey"`, which stands for a copy whose
+    /// encryption subkey was stripped.
+    struct Encrypter;
+
+    #[async_trait::async_trait]
+    impl inbx_pgp::KeySource for Encrypter {
+        async fn list_keys(&self) -> inbx_pgp::Result<Vec<(inbx_pgp::KeyId, String)>> {
+            Ok(Vec::new())
+        }
+
+        async fn export_public(
+            &self,
+            key: &inbx_pgp::KeyId,
+        ) -> inbx_pgp::Result<inbx_pgp::ArmoredKey> {
+            Err(inbx_pgp::Error::KeyNotFound(key.0.clone()))
+        }
+
+        async fn sign_detached(
+            &self,
+            key: &inbx_pgp::KeyId,
+            _data: &[u8],
+        ) -> inbx_pgp::Result<inbx_pgp::Signature> {
+            Err(inbx_pgp::Error::KeyNotFound(key.0.clone()))
+        }
+
+        async fn verify_detached(
+            &self,
+            _signer: &inbx_pgp::ArmoredKey,
+            _data: &[u8],
+            _sig: &inbx_pgp::Signature,
+        ) -> inbx_pgp::Result<inbx_pgp::VerifyResult> {
+            Err(inbx_pgp::Error::VerifyFailed)
+        }
+
+        async fn encrypt_to(
+            &self,
+            keys: &[inbx_pgp::ArmoredKey],
+            _plaintext: &[u8],
+        ) -> inbx_pgp::Result<inbx_pgp::Ciphertext> {
+            if keys.iter().any(|key| key.0 == "no-subkey") {
+                Err(inbx_pgp::Error::Rpgp("no encryption key".into()))
+            } else {
+                Ok(inbx_pgp::Ciphertext(Vec::new()))
+            }
+        }
+
+        async fn decrypt(
+            &self,
+            _ciphertext: &inbx_pgp::Ciphertext,
+        ) -> inbx_pgp::Result<(inbx_pgp::Plaintext, inbx_pgp::VerifyResult)> {
+            Err(inbx_pgp::Error::VerifyFailed)
+        }
+    }
+
     /// Open an in-memory SQLite ContactsStore (runs all migrations).
     async fn in_memory_store() -> ContactsStore {
         let opts = SqliteConnectOptions::new()
@@ -334,39 +497,115 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn store_autocrypt_creates_row() {
+    async fn a_harvested_key_is_not_used_until_confirmed() {
         let store = in_memory_store().await;
-        store
+        let offered = store
             .store_autocrypt("new@example.com", "armored-key", "deadbeef")
             .await
             .unwrap();
-        let key = store.lookup_pubkey("new@example.com").await.unwrap();
-        assert_eq!(key.as_deref(), Some("armored-key"));
+        assert_eq!(offered, Harvest::Stored);
+        let lookup: &dyn PubkeyLookup = &store;
+        assert!(lookup.lookup("new@example.com").await.unwrap().is_none());
+
+        assert!(
+            !store
+                .confirm_key("new@example.com", "0000", &Encrypter)
+                .await
+                .unwrap()
+        );
+        assert!(lookup.lookup("new@example.com").await.unwrap().is_none());
+
+        assert!(
+            store
+                .confirm_key("New@example.com", "DEAD BEEF", &Encrypter)
+                .await
+                .unwrap()
+        );
+        let key = lookup.lookup("new@example.com").await.unwrap().unwrap();
+        assert_eq!(key.0, "armored-key");
     }
 
     #[tokio::test]
-    async fn store_autocrypt_updates_existing() {
+    async fn another_fingerprint_never_replaces_a_stored_key() {
         let store = in_memory_store().await;
-        // Create contact first via bump.
         store
             .bump("existing@example.com", Some("Existing"))
             .await
             .unwrap();
-        // Now store autocrypt key.
         store
             .store_autocrypt("existing@example.com", "first-key", "aabbccdd")
             .await
             .unwrap();
-        // Update with a newer key.
-        store
-            .store_autocrypt("existing@example.com", "second-key", "11223344")
+        let offered = store
+            .store_autocrypt("Existing@example.com", "second-key", "11223344")
             .await
             .unwrap();
-        let key = store.lookup_pubkey("existing@example.com").await.unwrap();
         assert_eq!(
-            key.as_deref(),
-            Some("second-key"),
-            "key should be updated to the newest value"
+            offered,
+            Harvest::KeptOther {
+                fingerprint: "aabbccdd".into()
+            }
+        );
+        assert_eq!(
+            store.stored_key("existing@example.com").await.unwrap(),
+            Some(StoredKey {
+                fingerprint: "aabbccdd".into(),
+                confirmed: false
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_key_is_not_rewritten() {
+        let store = in_memory_store().await;
+        store
+            .store_autocrypt("a@example.com", "first-copy", "aabbccdd")
+            .await
+            .unwrap();
+        // Unconfirmed, the same key refreshes.
+        store
+            .store_autocrypt("a@example.com", "second-copy", "AABBCCDD")
+            .await
+            .unwrap();
+        assert!(
+            store
+                .confirm_key("a@example.com", "aabbccdd", &Encrypter)
+                .await
+                .unwrap()
+        );
+
+        let offered = store
+            .store_autocrypt("a@example.com", "third-copy", "aabbccdd")
+            .await
+            .unwrap();
+        assert_eq!(offered, Harvest::Stored);
+        assert_eq!(
+            store
+                .lookup_pubkey("a@example.com")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("second-copy")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_key_nothing_can_be_encrypted_to_is_not_confirmed() {
+        let store = in_memory_store().await;
+        store
+            .store_autocrypt("a@example.com", "no-subkey", "aabbccdd")
+            .await
+            .unwrap();
+        let refused = store
+            .confirm_key("a@example.com", "aabbccdd", &Encrypter)
+            .await;
+        assert!(matches!(refused, Err(Error::UnusableKey(_))));
+        assert!(
+            store
+                .lookup_pubkey("a@example.com")
+                .await
+                .unwrap()
+                .is_none()
         );
     }
 

@@ -566,8 +566,19 @@ pub async fn sync_once(
                     .set_maildir_path(folder, uid, uidvalidity, &path.to_string_lossy())
                     .await?;
                 // Harvest Autocrypt header from each incoming body (best-effort).
-                if let Some(cs) = &contacts {
-                    harvest_autocrypt(cs, &raw).await;
+                if let Some(cs) = &contacts
+                    && let Some(warning) = harvest_autocrypt(cs, &account.name, &raw).await
+                {
+                    tracing::warn!(account = %account.name, "{warning}");
+                    if notify
+                        && let Err(e) = notify_rust::Notification::new()
+                            .summary("PGP key changed")
+                            .body(&warning)
+                            .appname("inbx")
+                            .show()
+                    {
+                        tracing::warn!(%e, "notify failed");
+                    }
                 }
             }
         }
@@ -576,36 +587,53 @@ pub async fn sync_once(
     Ok(new_count as u32)
 }
 
-/// Parse and store any Autocrypt: header from a raw message into the contacts
-/// store. Logs on error but never propagates — sync must not fail over a
-/// contacts update.
-pub async fn harvest_autocrypt(contacts: &inbx_contacts::ContactsStore, raw: &[u8]) {
-    use inbx_render::AutocryptHeader;
-    match inbx_render::render_message_with_pgp(raw, inbx_render::RemotePolicy::Block, None, None)
+/// Store the sender's `Autocrypt:` key from a raw message in the contacts
+/// store. Returns what to tell the user when the contact already has another
+/// key. Other failures are logged: sync must not fail over a contacts update.
+pub async fn harvest_autocrypt(
+    contacts: &inbx_contacts::ContactsStore,
+    account: &str,
+    raw: &[u8],
+) -> Option<String> {
+    let rendered =
+        inbx_render::render_message_with_pgp(raw, inbx_render::RemotePolicy::Block, None, None)
+            .await
+            .map_err(|e| tracing::debug!(%e, "autocrypt harvest: render failed (ignored)"))
+            .ok()?;
+    let inbx_render::AutocryptHeader {
+        addr,
+        keydata_armored,
+        fingerprint,
+        ..
+    } = rendered.autocrypt?;
+    if !is_plain_address(&addr) {
+        tracing::debug!("autocrypt harvest: unusual address (ignored)");
+        return None;
+    }
+    match contacts
+        .store_autocrypt(&addr, &keydata_armored, &fingerprint)
         .await
     {
-        Ok(rendered) => {
-            if let Some(AutocryptHeader {
-                addr,
-                keydata_armored,
-                fingerprint,
-                ..
-            }) = rendered.autocrypt
-            {
-                if let Err(e) = contacts
-                    .store_autocrypt(&addr, &keydata_armored, &fingerprint)
-                    .await
-                {
-                    tracing::debug!(%addr, %e, "autocrypt harvest: store_autocrypt failed (ignored)");
-                } else {
-                    tracing::debug!(%addr, %fingerprint, "autocrypt harvest: stored pubkey");
-                }
-            }
-        }
+        Ok(inbx_contacts::Harvest::Stored) => None,
+        Ok(inbx_contacts::Harvest::KeptOther { fingerprint: kept }) => Some(format!(
+            "a message from {addr} carried another PGP key ({fingerprint}); \
+             kept {kept}. Ask them which key is theirs before trusting either. \
+             To take a new one: `inbx contacts remove --account {account} {addr}`, \
+             fetch their next message, then confirm it with `inbx contacts key`."
+        )),
         Err(e) => {
-            tracing::debug!(%e, "autocrypt harvest: render failed (ignored)");
+            tracing::debug!(%addr, %e, "autocrypt harvest: store_autocrypt failed (ignored)");
+            None
         }
     }
+}
+
+/// Whether `address` can be shown in a terminal and pasted into a command: it
+/// is the sender's to choose.
+fn is_plain_address(address: &str) -> bool {
+    address
+        .chars()
+        .all(|c| c.is_alphanumeric() || "._-+%=@".contains(c))
 }
 
 /// Index a raw message body into the FTS store for search and threading.
@@ -673,7 +701,7 @@ mod tests {
 
     #[cfg(unix)]
     use super::emit_folder_updated;
-    use super::{apply_snapshot, canonical_folder_name};
+    use super::{apply_snapshot, canonical_folder_name, is_plain_address};
     #[cfg(unix)]
     use std::sync::atomic::{AtomicUsize, Ordering};
     #[cfg(unix)]
@@ -936,5 +964,19 @@ mod tests {
 
         assert_eq!(canonical_folder_name(&folders, "INBOX"), "Inbox");
         assert_eq!(canonical_folder_name(&folders, "Archive"), "Archive");
+    }
+
+    #[test]
+    fn an_address_with_terminal_or_shell_characters_is_not_plain() {
+        assert!(is_plain_address("o.b_r-i+a%n=1@ex-ample.com"));
+        for address in [
+            "a@x.com\u{1b}[2J",
+            "a@x.com; rm -r .",
+            "$(id)@x.com",
+            "a'b@x.com",
+            "a\u{202e}b@x.com",
+        ] {
+            assert!(!is_plain_address(address), "{address:?}");
+        }
     }
 }

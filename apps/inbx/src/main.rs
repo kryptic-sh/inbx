@@ -881,6 +881,16 @@ enum ContactsCmd {
         account: Option<String>,
         email: String,
     },
+    /// Show a contact's stored PGP key, or confirm it with `--confirm`.
+    Key {
+        #[arg(long)]
+        account: Option<String>,
+        email: String,
+        /// The fingerprint you checked with the contact. Nothing is encrypted
+        /// to their stored key before this.
+        #[arg(long, value_name = "FINGERPRINT")]
+        confirm: Option<String>,
+    },
     /// CardDAV addressbook operations (pull / push / discover).
     Carddav {
         #[command(subcommand)]
@@ -2791,6 +2801,53 @@ async fn cmd_contacts(action: ContactsCmd) -> Result<()> {
                 }
             }
         },
+        ContactsCmd::Key {
+            account,
+            email,
+            confirm,
+        } => {
+            let acct = pick_account(&cfg, account.as_deref())?;
+            let store = inbx_contacts::ContactsStore::open(&acct.name).await?;
+            let Some(key) = store.stored_key(&email).await? else {
+                bail!("no PGP key stored for {email}");
+            };
+            let discard = format!("inbx contacts remove --account {} {email}", acct.name);
+            match confirm {
+                Some(fingerprint) => {
+                    let source: Box<dyn inbx_pgp::KeySource> = match &acct.pgp {
+                        Some(pgp) => inbx_pgp::key_source_for(pgp)?,
+                        // Without a PGP config, try it as the built-in backend
+                        // would; encrypting reads no key directory.
+                        None => Box::new(inbx_pgp::inbx_managed::InbxManagedSource::new(
+                            std::path::PathBuf::new(),
+                        )),
+                    };
+                    match store.confirm_key(&email, &fingerprint, &*source).await {
+                        Ok(true) => println!("confirmed {} for {email}", key.fingerprint),
+                        Ok(false) => bail!(
+                            "not confirmed: the key stored for {email} is {}",
+                            key.fingerprint
+                        ),
+                        Err(e @ inbx_contacts::Error::UnusableKey(_)) => bail!(
+                            "not confirmed: {e}\nDiscard this copy with `{discard}` and \
+                             fetch their next message."
+                        ),
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                None if key.confirmed => println!(
+                    "{}  confirmed\nIf it is wrong, discard it with:\n  {discard}",
+                    key.fingerprint
+                ),
+                None => println!(
+                    "{}  unconfirmed, not used\n\
+                     Compare it with {email} over another channel, then run:\n  \
+                     inbx contacts key --account {} {email} --confirm {}\n\
+                     If it is not theirs, discard it with:\n  {discard}",
+                    key.fingerprint, acct.name, key.fingerprint
+                ),
+            }
+        }
         ContactsCmd::Remove { account, email } => {
             let acct = pick_account(&cfg, account.as_deref())?;
             let store = inbx_contacts::ContactsStore::open(&acct.name).await?;
@@ -4017,19 +4074,9 @@ async fn cmd_fetch(
                     .await?;
                 // Harvest Autocrypt: header into contacts (best-effort).
                 if let Some(cs) = &contacts
-                    && let Ok(rendered) = inbx_render::render_message_with_pgp(
-                        &raw,
-                        inbx_render::RemotePolicy::Block,
-                        None,
-                        None,
-                    )
-                    .await
-                    && let Some(ac) = rendered.autocrypt
-                    && let Err(e) = cs
-                        .store_autocrypt(&ac.addr, &ac.keydata_armored, &ac.fingerprint)
-                        .await
+                    && let Some(warning) = inbx_sync::harvest_autocrypt(cs, &acct.name, &raw).await
                 {
-                    tracing::debug!(addr = %ac.addr, %e, "autocrypt harvest: ignored");
+                    eprintln!("warning: {warning}");
                 }
             }
             println!("{folder}: bodies downloaded");

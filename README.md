@@ -64,8 +64,9 @@ xtask/            cargo-xtask stub (no tasks defined yet)
   `Authentication-Results` header (RFC 8601 — inbx runs no DKIM crypto itself),
   phishing heuristics, PGP / S/MIME presence detection
 - **PGP** — sign/encrypt via rpgp; gnupg keyring or inbx-managed key source; WKD
-  public key lookup; Autocrypt 1.1 header harvest; `prefer-encrypt=mutual`
-  auto-encrypt on replies
+  public key lookup; Autocrypt 1.1 header harvest (a harvested key is used only
+  after `inbx contacts key --confirm`); `prefer-encrypt=mutual` auto-encrypt on
+  replies
 - **Read receipts** — RFC 8098 MDN (Message Disposition Notification) support
 - **Search + threading** — SQLite FTS5 over subject / from / to / body, JWZ §2
   threading with mailing-list bracket-tag stripping
@@ -118,7 +119,7 @@ inbx draft new|reply|forward|save
 inbx send [--attach PATH]...
 
 inbx template list|save|show|use|remove
-inbx contacts list|search|add|harvest|remove
+inbx contacts list|search|add|harvest|remove|key
 inbx contacts carddav pull|push|discover --url ...
 inbx ical show|reply
 inbx cal caldav pull|discover --url ...
