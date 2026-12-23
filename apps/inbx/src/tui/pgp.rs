@@ -3,6 +3,9 @@
 use inbx_composer::{Composer, PgpFlags};
 use inbx_config::Account;
 use inbx_contacts::PubkeyLookup;
+use inbx_pgp::inbx_managed::InbxManagedSource;
+
+use crate::pgp_keys;
 
 /// The keys a message is signed and encrypted with.
 pub(super) struct PgpKeys {
@@ -14,6 +17,8 @@ pub(super) struct PgpKeys {
     pub hidden: Vec<inbx_pgp::ArmoredKey>,
     /// What the sender should know about the message once it is sent.
     pub notice: Option<&'static str>,
+    /// Set when the signing key is stored without a passphrase.
+    pub unprotected: Option<String>,
 }
 
 /// The signing side of an account's PGP: its config, where the keys are, and
@@ -142,12 +147,21 @@ pub(super) async fn keys_for(
         }
     }
 
+    let unprotected = (composer.pgp.sign
+        && pgp_cfg.key_source == inbx_pgp::KeySourceKind::InbxManaged)
+        .then(|| {
+            let source = InbxManagedSource::new(inbx_pgp::managed_dir(&pgp_cfg));
+            pgp_keys::unprotected_notice(&source, &signer, &account.name)
+        })
+        .flatten();
+
     Ok(PgpKeys {
         source,
         signer,
         recipients,
         hidden,
         notice,
+        unprotected,
     })
 }
 
@@ -278,6 +292,22 @@ mod tests {
 
     fn armored(keys: &[inbx_pgp::ArmoredKey]) -> Vec<&str> {
         keys.iter().map(|key| key.0.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn signing_with_a_plain_key_names_the_command_that_protects_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (account, _) = account_with_key(dir.path()).await;
+        add_public_key(dir.path(), "bob@example.com").await;
+
+        let keys = keys_for(&account, &encrypting(&account), None)
+            .await
+            .unwrap();
+        let warning = keys.unprotected.expect("a warning");
+        assert!(
+            warning.contains("inbx pgp protect --account test"),
+            "{warning}"
+        );
     }
 
     #[tokio::test]

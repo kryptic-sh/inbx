@@ -10,11 +10,11 @@ use std::{
 
 use inbx_pgp::{
     Error, KeyId, KeySource,
-    inbx_managed::{InbxManagedSource, keygen},
+    inbx_managed::{InbxManagedSource, keygen, protect},
 };
 use pgp::{
     composed::{Deserializable, SignedSecretKey},
-    types::Password,
+    types::{KeyDetails, Password},
 };
 
 const PASSPHRASE: &str = "correct horse";
@@ -136,4 +136,115 @@ async fn no_passphrase_is_asked_for_a_key_the_message_is_not_for() {
 
     assert!(src.decrypt(&ciphertext).await.is_err());
     assert!(!asked.load(Ordering::SeqCst));
+}
+
+/// A key as 0.8.0 wrote it: no passphrase, and readable by others.
+async fn plain_key(dir: &Path) -> (KeyId, std::path::PathBuf) {
+    let (key, path) = keygen(dir, "Alice", "alice@example.com", None)
+        .await
+        .expect("keygen");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    (key, path)
+}
+
+fn file_names(dir: &Path) -> Vec<std::ffi::OsString> {
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn protect_locks_a_plain_key_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let (key, path) = plain_key(dir.path()).await;
+    let src = InbxManagedSource::new(dir.path().to_path_buf());
+    let listed = src.unprotected_keys().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].0.0, key.0);
+    let files = file_names(dir.path());
+
+    protect(&path, PASSPHRASE).unwrap();
+
+    assert!(is_locked_with(&path, PASSPHRASE));
+    assert_eq!(read(&path).primary_key.fingerprint().to_string(), key.0);
+    assert!(src.unprotected_keys().unwrap().is_empty());
+    // Nothing is left beside it.
+    assert_eq!(file_names(dir.path()), files);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[tokio::test]
+async fn protect_refuses_an_empty_passphrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, path) = plain_key(dir.path()).await;
+    let before = std::fs::read(&path).unwrap();
+    assert!(matches!(protect(&path, ""), Err(Error::PassphraseEmpty)));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[tokio::test]
+async fn protect_leaves_a_file_of_two_keys_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, first) = plain_key(dir.path()).await;
+    let (_, second) = plain_key(dir.path()).await;
+    let mut both = std::fs::read(&first).unwrap();
+    both.extend(std::fs::read(&second).unwrap());
+    std::fs::write(&first, &both).unwrap();
+
+    assert!(protect(&first, PASSPHRASE).is_err());
+    assert_eq!(std::fs::read(&first).unwrap(), both);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn protect_keeps_the_old_key_when_the_new_file_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (_, path) = plain_key(dir.path()).await;
+    let before = std::fs::read(&path).unwrap();
+    let mode = std::fs::Permissions::from_mode;
+    std::fs::set_permissions(dir.path(), mode(0o500)).unwrap();
+    let result = protect(&path, PASSPHRASE);
+    std::fs::set_permissions(dir.path(), mode(0o700)).unwrap();
+
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[tokio::test]
+async fn protect_leaves_a_locked_key_alone_without_its_passphrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, path) = locked_key(dir.path()).await;
+    let before = std::fs::read(&path).unwrap();
+    let locked = protect(&path, "something else");
+    assert!(matches!(locked, Err(Error::PassphraseWrong { .. })));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn protect_through_a_symlink_locks_the_file_it_points_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let (_, real) = plain_key(elsewhere.path()).await;
+    let link = dir.path().join("link.sec.asc");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    protect(&link, PASSPHRASE).unwrap();
+
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(is_locked_with(&real, PASSPHRASE));
 }

@@ -133,14 +133,13 @@ unit that passes `inbx-sync --folders` will fail to start until edited.
 | `inbx flag --del`                            | `--remove`                | flag       | scripts                       |
 | `inbx folder subscribe --on false`           | `inbx folder unsubscribe` | subcommand | scripts                       |
 | `inbx completion <shell>`                    | removed (`--completions`) | subcommand | shell setup that uses the old |
-| `inbx pgp keygen --passphrase`               | removed (prompt)          | flag       | scripts that pass it          |
 | `inbx oauth set-client --client-secret`      | removed (prompt)          | flag       | scripts that pass it          |
 
 `--remove` and `folder unsubscribe` are taste, not a broken rule: `--del` and
 `--on false` work today. The two secret flags go because the command line is
-readable by other processes. Removing `--passphrase` ships with gate step (d),
-the other with slice 28. `export --since` stays: it takes a time, not a
-duration.
+readable by other processes. `pgp keygen --passphrase` went with gate step (d);
+`--client-secret` goes with slice 28. `export --since` stays: it takes a time,
+not a duration.
 
 With the flags:
 
@@ -301,12 +300,13 @@ In this order:
      key comes here or later.
 3. (c) The GnuPG key import. Done: in both backends each key input holds exactly
    one key.
-4. (d) The unencrypted secret keys, in both key directories
-   (`<data>/<account>/pgp` and `~/.local/share/inbx/pgp`): encrypt them in place
-   with the passphrase, asking for one if there is none, and set mode 0600. A
-   keyring failure is an error, not an empty passphrase. Remove
-   `pgp keygen --passphrase`, with a `Breaking` entry. Tell users to make a new
-   key.
+4. (d) The unencrypted secret keys. Done. A new key is locked with a passphrase
+   typed by the user, and its file is mode 0600. A keyring failure is an error,
+   not an empty passphrase. A key that is already on disk in plain text is never
+   rewritten on its own: it keeps working, inbx says it has no passphrase, and
+   `inbx pgp protect` locks it, proving the new file before it replaces the old.
+   Such a key counts as exposed, and the docs say what to do.
+   `pgp keygen --passphrase` is gone.
 5. (e) The key directory, last, covering both. `pgp.managed_dir` wins when set,
    else `<data>/<account>/pgp`. A secret key in `~/.local/share/inbx/pgp` moves
    to the account its user ID names; one that names none stays, with a warning.
@@ -499,7 +499,8 @@ The owner was not asked: `AGENTS.md` or the review of this plan settles these.
 - `folder unsubscribe`.
 - A contact's new key never silently replaces the stored one. It is warned
   about, and the user can discard the stored key.
-- Plain secret keys are encrypted in place, and users are told to make new ones.
+- Plain secret keys are encrypted only when the user runs `inbx pgp protect`,
+  and users are told to make new ones.
 - Encrypted drafts are refused until they can be encrypted to your own key.
 - `rekey_opaque_message` goes, after its test's assertions move to
   `apply_snapshot`.

@@ -72,7 +72,21 @@ patch bumps.
   older). The one `inbx pgp keygen` asked for went to the keyring, while the key
   itself sat on disk in plain text, readable by other users under the usual
   umask. A new key is now locked with that passphrase, and on Unix its file is
-  readable only by you.
+  readable only by you. **Keys you already have are not rewritten on their
+  own**: they keep working, `inbx pgp` and the TUI's send say that they have no
+  passphrase, and `inbx pgp protect` locks them. **Treat such a key as
+  exposed**: it was on disk in plain text, so it may be in backups or have been
+  read. After protecting it, make a new one with `inbx pgp keygen`, send its
+  public key to your correspondents, set it as `pgp.key_fingerprint`, and keep
+  the old one only to read old mail. If you passed the passphrase with
+  `--passphrase`, it may be in your shell history: don't use it again.
+
+### Added
+
+- `inbx pgp protect` locks the `inbx-managed` secret keys that have no
+  passphrase, writing and checking the new file before it replaces the old one,
+  and keeps the passphrase of a key in the keyring, for a new machine or a
+  keyring that lost it.
 
 ### Changed
 

@@ -170,6 +170,22 @@ joined path stays under the base and gains exactly one component.
 
 ---
 
+### 8. A secret key that was on disk in plain text
+
+**Scenario.** inbx 0.8.0 and older wrote `inbx-managed` secret keys without a
+passphrase, readable by other users under the usual umask.
+
+**Impact.** Whoever read the file, or a backup of it, can sign as you and read
+mail encrypted to the key, and locking the file now does not take that copy
+away.
+
+**Mitigation.** `inbx pgp protect` locks the file. Treat the key as exposed all
+the same: make a new one with `inbx pgp keygen`, send its public key to your
+correspondents, set it as `pgp.key_fingerprint`, and keep the old one only to
+read old mail. inbx does not make revocation certificates.
+
+---
+
 ## Deferred / Not Implemented
 
 ### Per-account at-rest encryption of Maildir and SQLite

@@ -137,3 +137,45 @@ fn keygen_takes_no_passphrase_on_the_command_line() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("unexpected argument"), "got {stderr:?}");
 }
+
+/// Only where the XDG variables keep the run inside the temporary home.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_plain_key_is_named_with_the_command_that_protects_it() {
+    let home = tempfile::tempdir().unwrap();
+    let keys = home.path().join("keys");
+    let (_, path) = inbx_pgp::inbx_managed::keygen(&keys, "Test", "me@example.com", None)
+        .await
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let config = home.path().join("config/inbx");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("config.toml"),
+        format!(
+            r#"[[accounts]]
+name = "test"
+email = "me@example.com"
+imap_host = "imap.invalid"
+smtp_host = "smtp.invalid"
+username = "me@example.com"
+
+[accounts.pgp]
+key_source = "inbx-managed"
+managed_dir = "{}"
+"#,
+            keys.display()
+        ),
+    )
+    .unwrap();
+
+    let out = inbx(home.path(), &["pgp", "list", "--account", "test"]);
+    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("inbx pgp protect --account test"),
+        "got {stderr:?}"
+    );
+    // Never rewritten without being asked to.
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}

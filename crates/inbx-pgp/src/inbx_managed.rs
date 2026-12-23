@@ -22,11 +22,11 @@ use rand::thread_rng;
 use crate::{
     ArmoredKey, Ciphertext, KeyId, KeySource, Plaintext, Signature, VerifyResult,
     error::{Error, Result},
-    secret_key::{is_locked, kept_passphrase, lock, opens, staged},
+    secret_key::{has_plain_part, is_locked, kept_passphrase, lock, opens, staged},
     usable::encryption_key,
 };
 
-pub use crate::secret_key::remember_passphrase;
+pub use crate::secret_key::{protect, remember_passphrase};
 
 /// Asks the user for the passphrase of the key with this fingerprint.
 type PassphrasePrompt = Box<dyn Fn(&str) -> std::io::Result<String> + Send + Sync>;
@@ -81,7 +81,16 @@ impl InbxManagedSource {
     }
 
     /// Load all secret keys found in managed_dir (*.sec.asc).
-    fn all_secret_keys(&self) -> Result<Vec<(String, pgp::composed::SignedSecretKey)>> {
+    fn all_secret_keys(&self) -> Result<Vec<(String, SignedSecretKey)>> {
+        Ok(self
+            .secret_key_files()?
+            .into_iter()
+            .map(|(_, key)| (key.primary_key.fingerprint().to_string(), key))
+            .collect())
+    }
+
+    /// Every secret key file in managed_dir, with the key read from it.
+    fn secret_key_files(&self) -> Result<Vec<(PathBuf, SignedSecretKey)>> {
         let mut keys = Vec::new();
         let entries = match std::fs::read_dir(&self.managed_dir) {
             Ok(e) => e,
@@ -100,10 +109,7 @@ impl InbxManagedSource {
             }
 
             match pgp::composed::SignedSecretKey::from_armor_file(&path) {
-                Ok((key, _)) => {
-                    let fpr = key.primary_key.fingerprint().to_string();
-                    keys.push((fpr, key));
-                }
+                Ok((key, _)) => keys.push((path, key)),
                 Err(e) => {
                     tracing::warn!("failed to parse secret key {}: {e}", path.display());
                 }
@@ -127,6 +133,41 @@ impl InbxManagedSource {
             }
         }
         Err(Error::KeyNotFound(key.0.clone()))
+    }
+
+    /// The secret key files with a part that has no passphrase, which
+    /// [`protect`] locks.
+    pub fn unprotected_keys(&self) -> Result<Vec<(KeyId, PathBuf)>> {
+        Ok(self
+            .secret_key_files()?
+            .into_iter()
+            .filter(|(_, key)| has_plain_part(key))
+            .map(|(path, key)| (KeyId(key.primary_key.fingerprint().to_string()), path))
+            .collect())
+    }
+
+    /// Whether a part of the key that `key` names has no passphrase.
+    pub fn is_unprotected(&self, key: &KeyId) -> Result<bool> {
+        Ok(has_plain_part(&self.load_secret_key(key)?))
+    }
+
+    /// Whether the keyring holds the passphrase that opens `key`.
+    pub fn keyring_opens(&self, key: &KeyId) -> Result<bool> {
+        let key = self.load_secret_key(key)?;
+        let kept = kept_passphrase(&key.primary_key.fingerprint().to_string())?;
+        Ok(kept.is_some_and(|kept| opens(&key, &Password::from(kept.as_str()))))
+    }
+
+    /// Fail unless `passphrase` opens `key`.
+    pub fn check_passphrase(&self, key: &KeyId, passphrase: &str) -> Result<()> {
+        let secret = self.load_secret_key(key)?;
+        if opens(&secret, &Password::from(passphrase)) {
+            Ok(())
+        } else {
+            Err(Error::PassphraseWrong {
+                fingerprint: key.0.clone(),
+            })
+        }
     }
 
     /// What opens `key`: nothing for a key without a passphrase, else the

@@ -16,7 +16,9 @@ pub enum Error {
     #[error("keyring: {0}")]
     Keyring(#[from] keyring::Error),
 
-    #[error("no passphrase for key {fingerprint} in the keyring")]
+    #[error(
+        "no passphrase for key {fingerprint} in the keyring; `inbx pgp protect` keeps it there"
+    )]
     PassphraseMissing { fingerprint: String },
 
     #[error("an empty passphrase protects nothing")]

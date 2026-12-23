@@ -67,7 +67,7 @@ pub(super) enum TaskResult {
     /// carries the error (message was queued in the outbox by the task).
     ComposerSent {
         result: std::result::Result<usize, String>,
-        notice: Option<&'static str>,
+        notice: Option<String>,
     },
     /// `expunge` finished. On success carries (server_count, local_count, folder_name).
     ExpungeDone {

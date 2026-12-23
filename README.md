@@ -134,7 +134,7 @@ inbx graph folders|fetch|send       # Microsoft 365 — see [accounts.transport]
 inbx jmap folders|fetch|send|watch|push  # Fastmail / Stalwart — same
 inbx sieve list|get|put|activate|delete|vacation
 
-inbx pgp keygen|list|export|sign|verify|encrypt|decrypt|lookup-wkd
+inbx pgp keygen|protect|list|export|sign|verify|encrypt|decrypt|lookup-wkd
 
 inbx                                  # ratatui TUI (default — no subcommand)
 inbx tui                              # equivalent alias

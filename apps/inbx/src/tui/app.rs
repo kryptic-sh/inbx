@@ -2433,7 +2433,7 @@ async fn prepare_composer_mime(
     account: &inbx_config::Account,
     composer: &inbx_composer::Composer,
     contacts: Option<&dyn PubkeyLookup>,
-) -> std::result::Result<(Vec<u8>, Option<&'static str>), String> {
+) -> std::result::Result<(Vec<u8>, Option<String>), String> {
     let (raw, notice) = if composer.pgp.sign || composer.pgp.encrypt {
         let keys = super::pgp::keys_for(account, composer, contacts).await?;
         let raw = composer
@@ -2445,7 +2445,13 @@ async fn prepare_composer_mime(
             )
             .await
             .map_err(|e| format!("pgp send failed: {e}"))?;
-        (raw, keys.notice)
+        let notices: Vec<String> = keys
+            .notice
+            .map(str::to_owned)
+            .into_iter()
+            .chain(keys.unprotected)
+            .collect();
+        (raw, (!notices.is_empty()).then(|| notices.join("; ")))
     } else {
         (composer.to_mime().map_err(|e| e.to_string())?, None)
     };

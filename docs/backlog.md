@@ -189,13 +189,6 @@ owner approved fixing the PGP ones first; the plan's gate gives the order.
 
 - **Drafts of encrypted mail are uploaded in plain text.** `save_draft` calls
   `to_mime`.
-- **The inbx-managed secret key is written unencrypted.** `inbx_managed::keygen`
-  writes `<fingerprint>.sec.asc`, primary key and subkey both, with no
-  passphrase and the default mode (0644 under the usual umask). The passphrase
-  goes to the keyring and protects nothing on disk. `sign_detached` and
-  `decrypt` turn a keyring failure into an empty passphrase. Existing keys count
-  as exposed. `SECURITY.md` reads as if the passphrase protected them, and
-  `docs/threat-model.md` is wrong on the modes: it says `0600` or `0640`.
 - **Without `HOME`, keys fall back to `/tmp/inbx-pgp`** (`dirs_data_dir` in
   `inbx-pgp`), a directory other users can create first.
 - **A server folder name can leave the account directory.** `Store::maildir_for`

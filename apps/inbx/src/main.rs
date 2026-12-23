@@ -781,6 +781,15 @@ enum PgpCmd {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Lock the inbx-managed secret keys that have no passphrase, and keep the
+    /// passphrase of each key in the keyring.
+    Protect {
+        #[arg(long)]
+        account: Option<String>,
+        /// Hex fingerprint. Defaults to every secret key of the account.
+        #[arg(long)]
+        fingerprint: Option<String>,
+    },
     /// List keys available via the account's key source.
     List {
         #[arg(long)]
@@ -3271,6 +3280,10 @@ fn managed_dir_for(acct: &inbx_config::Account) -> std::path::PathBuf {
 async fn cmd_pgp(cmd: PgpCmd) -> Result<()> {
     match cmd {
         PgpCmd::Keygen { account, name } => cmd_pgp_keygen(account, name).await,
+        PgpCmd::Protect {
+            account,
+            fingerprint,
+        } => cmd_pgp_protect(account, fingerprint).await,
         PgpCmd::List { account } => cmd_pgp_list(account).await,
         PgpCmd::Export {
             account,
@@ -3356,7 +3369,8 @@ async fn cmd_pgp_keygen(account: Option<String>, name_override: Option<String>) 
     if let Err(e) = inbx_pgp::inbx_managed::remember_passphrase(&key_id, &passphrase) {
         eprintln!(
             "warning: the passphrase is not in the keyring ({e}); `inbx pgp sign` and \
-             `decrypt` will ask for it, and the TUI cannot use this key"
+             `decrypt` will ask for it, and the TUI cannot use this key until `inbx pgp \
+             protect` has kept it there"
         );
     }
 
@@ -3367,6 +3381,41 @@ async fn cmd_pgp_keygen(account: Option<String>, name_override: Option<String>) 
         key_id.0
     );
     Ok(())
+}
+
+/// The directories that may hold `acct`'s inbx-managed keys: the one keygen
+/// writes to and the one the other commands read.
+fn managed_sources(
+    acct: &inbx_config::Account,
+    pgp: &inbx_pgp::PgpConfig,
+) -> Vec<inbx_pgp::inbx_managed::InbxManagedSource> {
+    if pgp.key_source != inbx_pgp::KeySourceKind::InbxManaged {
+        return Vec::new();
+    }
+    let mut dirs = vec![managed_dir_for(acct), inbx_pgp::managed_dir(pgp)];
+    dirs.dedup();
+    dirs.into_iter()
+        .map(inbx_pgp::inbx_managed::InbxManagedSource::new)
+        .collect()
+}
+
+async fn cmd_pgp_protect(account: Option<String>, fingerprint: Option<String>) -> Result<()> {
+    let cfg = inbx_config::load()?;
+    let acct = pick_account(&cfg, account.as_deref())?;
+    let pgp = acct
+        .pgp
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("no pgp config for account {}", acct.name))?;
+    if pgp.key_source != inbx_pgp::KeySourceKind::InbxManaged {
+        bail!("gpg keeps the keys of this account; set their passphrases with gpg");
+    }
+    pgp_keys::protect(
+        &managed_sources(acct, pgp),
+        fingerprint.as_deref(),
+        pgp_keys::ask_terminal,
+        inbx_pgp::inbx_managed::remember_passphrase,
+    )
+    .await
 }
 
 async fn cmd_pgp_list(account: Option<String>) -> Result<()> {
@@ -3387,6 +3436,7 @@ async fn cmd_pgp_list(account: Option<String>) -> Result<()> {
             println!("{}  {}", key_id.0, uid);
         }
     }
+    pgp_keys::warn_unprotected(&managed_sources(acct, pgp), &acct.name);
     Ok(())
 }
 
@@ -3435,6 +3485,7 @@ async fn cmd_pgp_sign(account: Option<String>, path: std::path::PathBuf) -> Resu
         })?;
 
     let data = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+    pgp_keys::warn_unprotected(&managed_sources(acct, pgp), &acct.name);
     let sig = src.sign_detached(&key_id, &data).await?;
     use std::io::Write as _;
     std::io::stdout().write_all(&sig.0)?;
@@ -3543,6 +3594,7 @@ async fn cmd_pgp_decrypt(account: Option<String>, path: std::path::PathBuf) -> R
 
     let raw = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
     let ciphertext = inbx_pgp::Ciphertext(raw);
+    pgp_keys::warn_unprotected(&managed_sources(acct, pgp), &acct.name);
     let (plain, _verify) = src.decrypt(&ciphertext).await?;
     use std::io::Write as _;
     std::io::stdout().write_all(&plain.0)?;
