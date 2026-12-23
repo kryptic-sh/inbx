@@ -976,33 +976,13 @@ impl App {
     }
 
     pub(super) async fn save_draft(&mut self) -> Result<()> {
-        let Some(composer) = self.composer.as_ref() else {
-            return Ok(());
-        };
-        let raw = match super::pgp::draft_mime(&self.account, composer).await {
-            Ok(raw) => raw,
-            Err(why) => {
-                // The composer stays, so nothing is lost.
-                self.status = why;
-                return Ok(());
-            }
-        };
-        // Hot-path: use MailProvider so JMAP accounts use Email/import.
-        let mut provider = inbx_net::connect_provider(&self.account, Some(&self.store)).await?;
-        let folders = provider.list_folders().await?;
-        let drafts = inbx_net::find_drafts_folder(&folders);
-        match drafts {
-            Some(drafts_name) => {
-                provider.append_draft(&drafts_name, &raw).await?;
-                drop(provider);
-                self.composer = None;
-                self.status = format!("draft saved to {drafts_name}");
-            }
-            None => {
-                drop(provider);
-                self.status = "no Drafts folder discovered".into();
-            }
-        }
+        super::draft_save::store_draft(
+            &self.account,
+            Some(&self.store),
+            &mut self.composer,
+            &mut self.status,
+        )
+        .await;
         Ok(())
     }
 

@@ -103,6 +103,9 @@ patch bumps.
 
 ### Fixed
 
+- **Saving a draft when the server could not be reached closed the TUI**, and
+  the message with it (0.8.0 and older). The composer now stays open and the
+  status line says why, as it does when the server refuses the draft.
 - **`inbx pgp keygen` and the commands that read keys used different
   directories** when `pgp.managed_dir` was unset. A new key, and one fetched by
   `inbx pgp lookup-wkd`, went to the account's data directory
