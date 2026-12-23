@@ -1,5 +1,39 @@
 # Backlog
 
+## Write a refactor plan: file sizes, seams and names (asked by the owner, 2026-12-23)
+
+`AGENTS.md` now carries the org-wide rules on file size, seams, splitting and
+naming. Write the plan that brings this repo in line with them, as
+`docs/plan/NN-file-splits.md`, listed in `docs/plan/00-index.md` (neither exists
+yet). No split starts before the plan is reviewed.
+
+Past the limits (over 1,500 production or 3,000 test lines), measured at
+`6e1a992` with inline `#[cfg(test)]` modules counted as tests:
+
+| File                          | Production | Tests |
+| ----------------------------- | ---------- | ----- |
+| `apps/inbx/src/main.rs`       | 4,393      | 212   |
+| `apps/inbx/src/tui/app.rs`    | 2,907      | 299   |
+| `crates/inbx-net/src/jmap.rs` | 1,697      | 423   |
+| `apps/inbx/src/tui/binds.rs`  | 1,625      | 376   |
+
+Between 1,000 and 1,500 production lines, to check for a second responsibility:
+`apps/inbx/src/tui/render.rs` (1,263), `crates/inbx-store/src/lib.rs` (1,188).
+
+The plan needs:
+
+- **Seams.** Read each file whole and list its responsibilities; name each new
+  module for what it owns. The line counts say where to look, not where to cut.
+- **Long functions** that need cutting at their steps, whatever their file's
+  size (not measured yet).
+- **Names** that break the naming rules, listed from a read of the config keys,
+  environment variables, CLI flags, constants, tests and modules (not checked
+  yet). Existing names that break the rules are renamed too, each in a commit of
+  its own.
+- **Order:** one slice per file, set against the other open plans and branches
+  that touch the same files. The `hjkl-*` entry under Dependencies may change
+  `binds.rs` too.
+
 ## Scope PR CI runs to the jobs a change needs (asked by the owner, 2026-11-28)
 
 A pull request runs every CI job, whatever files it touches. Run only the jobs
@@ -85,6 +119,12 @@ whose inputs changed, judged from the PR's changed files. Not started.
 - **There are two backlogs.** `backlog.md` at the root holds the resolved
   2026-08-11 sweep. Check it for anything still open, move that here, and delete
   the file.
+- **Migration checksums may depend on line endings (unverified).** There is no
+  `.gitattributes`, so a CRLF checkout on Windows changes the text
+  `sqlx::migrate!` hashes, and its migration checksums would differ from an LF
+  build's. Check which line endings the Windows release was built with before
+  adding a `.gitattributes`: forcing LF would change the checksums of a
+  CRLF-built release, and existing databases would be refused.
 
 ## Dependencies
 
