@@ -1,4 +1,5 @@
 mod mbox;
+mod pgp_keys;
 mod tui;
 
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -771,16 +772,14 @@ enum OAuthCmd {
 
 #[derive(Subcommand)]
 enum PgpCmd {
-    /// Generate an inbx-managed Ed25519 keypair for an account.
+    /// Generate an inbx-managed Ed25519 keypair for an account, locked with a
+    /// passphrase asked for on the terminal.
     Keygen {
         #[arg(long)]
         account: Option<String>,
         /// Override identity name (defaults to account email's local part).
         #[arg(long)]
         name: Option<String>,
-        /// Passphrase. If omitted, prompts on stdin.
-        #[arg(long)]
-        passphrase: Option<String>,
     },
     /// List keys available via the account's key source.
     List {
@@ -3271,11 +3270,7 @@ fn managed_dir_for(acct: &inbx_config::Account) -> std::path::PathBuf {
 
 async fn cmd_pgp(cmd: PgpCmd) -> Result<()> {
     match cmd {
-        PgpCmd::Keygen {
-            account,
-            name,
-            passphrase,
-        } => cmd_pgp_keygen(account, name, passphrase).await,
+        PgpCmd::Keygen { account, name } => cmd_pgp_keygen(account, name).await,
         PgpCmd::List { account } => cmd_pgp_list(account).await,
         PgpCmd::Export {
             account,
@@ -3303,11 +3298,7 @@ async fn cmd_pgp(cmd: PgpCmd) -> Result<()> {
     }
 }
 
-async fn cmd_pgp_keygen(
-    account: Option<String>,
-    name_override: Option<String>,
-    passphrase_flag: Option<String>,
-) -> Result<()> {
+async fn cmd_pgp_keygen(account: Option<String>, name_override: Option<String>) -> Result<()> {
     let mut cfg = inbx_config::load()?;
     let acct_name = pick_account(&cfg, account.as_deref())?.name.clone();
 
@@ -3357,14 +3348,17 @@ async fn cmd_pgp_keygen(
         email.split('@').next().unwrap_or(email).to_string()
     });
 
-    let passphrase = match passphrase_flag {
-        Some(p) => p,
-        None => rpassword::prompt_password("pgp passphrase: ")?,
-    };
+    let passphrase = pgp_keys::new_passphrase(pgp_keys::ask_terminal)?;
 
     let managed_dir = managed_dir_for(&acct);
     let (key_id, sec_path) =
-        inbx_pgp::inbx_managed::keygen(&managed_dir, &name, email, &passphrase).await?;
+        inbx_pgp::inbx_managed::keygen(&managed_dir, &name, email, Some(&passphrase)).await?;
+    if let Err(e) = inbx_pgp::inbx_managed::remember_passphrase(&key_id, &passphrase) {
+        eprintln!(
+            "warning: the passphrase is not in the keyring ({e}); `inbx pgp sign` and \
+             `decrypt` will ask for it, and the TUI cannot use this key"
+        );
+    }
 
     println!("fingerprint: {}", key_id.0);
     println!("secret key:  {}", sec_path.display());
@@ -3428,7 +3422,7 @@ async fn cmd_pgp_sign(account: Option<String>, path: std::path::PathBuf) -> Resu
         .pgp
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("no pgp config for account {}", acct.name))?;
-    let src = inbx_pgp::key_source_for(pgp)?;
+    let src = pgp_keys::key_source(pgp)?;
 
     let key_id = pgp
         .key_fingerprint
@@ -3545,7 +3539,7 @@ async fn cmd_pgp_decrypt(account: Option<String>, path: std::path::PathBuf) -> R
         .pgp
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("no pgp config for account {}", acct.name))?;
-    let src = inbx_pgp::key_source_for(pgp)?;
+    let src = pgp_keys::key_source(pgp)?;
 
     let raw = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
     let ciphertext = inbx_pgp::Ciphertext(raw);

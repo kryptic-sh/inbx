@@ -10,6 +10,7 @@ pub mod gnupg;
 pub mod inbx_managed;
 pub mod mime;
 pub mod recipients;
+mod secret_key;
 mod usable;
 pub mod wkd;
 
@@ -88,14 +89,16 @@ pub fn key_source_for(cfg: &PgpConfig) -> Result<Box<dyn KeySource>> {
             gnupg::which_gpg()?;
             Ok(Box::new(gnupg::GnuPgSource::new()))
         }
-        KeySourceKind::InbxManaged => {
-            let dir = cfg.managed_dir.clone().unwrap_or_else(|| {
-                // Default: ~/.local/share/inbx/pgp/
-                dirs_data_dir()
-            });
-            Ok(Box::new(inbx_managed::InbxManagedSource::new(dir)))
-        }
+        KeySourceKind::InbxManaged => Ok(Box::new(inbx_managed::InbxManagedSource::new(
+            managed_dir(cfg),
+        ))),
     }
+}
+
+/// The directory [`key_source_for`] reads inbx-managed keys from.
+pub fn managed_dir(cfg: &PgpConfig) -> std::path::PathBuf {
+    // Default: ~/.local/share/inbx/pgp/
+    cfg.managed_dir.clone().unwrap_or_else(dirs_data_dir)
 }
 
 fn dirs_data_dir() -> std::path::PathBuf {

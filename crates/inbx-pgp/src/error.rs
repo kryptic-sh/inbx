@@ -16,8 +16,14 @@ pub enum Error {
     #[error("keyring: {0}")]
     Keyring(#[from] keyring::Error),
 
-    #[error("passphrase missing for key {fingerprint}")]
+    #[error("no passphrase for key {fingerprint} in the keyring")]
     PassphraseMissing { fingerprint: String },
+
+    #[error("an empty passphrase protects nothing")]
+    PassphraseEmpty,
+
+    #[error("the passphrase does not open key {fingerprint}")]
+    PassphraseWrong { fingerprint: String },
 
     #[error("key not found: {0}")]
     KeyNotFound(String),

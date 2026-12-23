@@ -417,7 +417,7 @@ mod tests {
         use pgp::types::KeyDetails;
 
         let tmp = tempfile::tempdir().unwrap();
-        let (key_id, _) = keygen(tmp.path(), "Bob", "bob@example.com", "")
+        let (key_id, _) = keygen(tmp.path(), "Bob", "bob@example.com", None)
             .await
             .unwrap();
 
@@ -443,7 +443,7 @@ mod tests {
     #[tokio::test]
     async fn autocrypt_value_folds_long_keydata() {
         let tmp = tempfile::tempdir().unwrap();
-        let (key_id, _) = keygen(tmp.path(), "Carol", "carol@example.com", "")
+        let (key_id, _) = keygen(tmp.path(), "Carol", "carol@example.com", None)
             .await
             .unwrap();
 
@@ -467,7 +467,7 @@ mod tests {
     #[tokio::test]
     async fn parse_autocrypt_round_trip() {
         let tmp = tempfile::tempdir().unwrap();
-        let (key_id, _) = keygen(tmp.path(), "Dave", "dave@example.com", "")
+        let (key_id, _) = keygen(tmp.path(), "Dave", "dave@example.com", None)
             .await
             .unwrap();
         let src = crate::inbx_managed::InbxManagedSource::new(tmp.path().to_path_buf());
@@ -489,7 +489,7 @@ mod tests {
     #[tokio::test]
     async fn parse_autocrypt_handles_folds() {
         let tmp = tempfile::tempdir().unwrap();
-        let (key_id, _) = keygen(tmp.path(), "Eve", "eve@example.com", "")
+        let (key_id, _) = keygen(tmp.path(), "Eve", "eve@example.com", None)
             .await
             .unwrap();
         let src = crate::inbx_managed::InbxManagedSource::new(tmp.path().to_path_buf());
@@ -529,7 +529,7 @@ mod tests {
     #[tokio::test]
     async fn parse_prefer_encrypt_mutual() {
         let tmp = tempfile::tempdir().unwrap();
-        let (key_id, _) = keygen(tmp.path(), "Frank", "frank@example.com", "")
+        let (key_id, _) = keygen(tmp.path(), "Frank", "frank@example.com", None)
             .await
             .unwrap();
         let src = crate::inbx_managed::InbxManagedSource::new(tmp.path().to_path_buf());
@@ -553,7 +553,7 @@ mod tests {
     #[tokio::test]
     async fn parse_prefer_encrypt_absent_is_nopreference() {
         let tmp = tempfile::tempdir().unwrap();
-        let (key_id, _) = keygen(tmp.path(), "Grace", "grace@example.com", "")
+        let (key_id, _) = keygen(tmp.path(), "Grace", "grace@example.com", None)
             .await
             .unwrap();
         let src = crate::inbx_managed::InbxManagedSource::new(tmp.path().to_path_buf());
@@ -577,7 +577,7 @@ mod tests {
     #[tokio::test]
     async fn prefer_encrypt_mutual_round_trip() {
         let tmp = tempfile::tempdir().unwrap();
-        let (key_id, _) = keygen(tmp.path(), "Heidi", "heidi@example.com", "")
+        let (key_id, _) = keygen(tmp.path(), "Heidi", "heidi@example.com", None)
             .await
             .unwrap();
         let src = crate::inbx_managed::InbxManagedSource::new(tmp.path().to_path_buf());

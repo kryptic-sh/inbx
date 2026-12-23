@@ -246,7 +246,7 @@ mod tests {
     async fn key_for(dir: &std::path::Path, email: &str) -> (String, String) {
         use inbx_pgp::KeySource;
 
-        let (key_id, _) = inbx_pgp::inbx_managed::keygen(dir, "Test", email, "")
+        let (key_id, _) = inbx_pgp::inbx_managed::keygen(dir, "Test", email, None)
             .await
             .unwrap();
         let public = inbx_pgp::inbx_managed::InbxManagedSource::new(dir.to_path_buf())

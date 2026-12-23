@@ -1136,7 +1136,7 @@ mod tests {
 
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
-        let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+        let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
             .await
             .unwrap();
         let src = InbxManagedSource::new(dir);
@@ -1170,7 +1170,7 @@ mod tests {
 
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
-        let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+        let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
             .await
             .unwrap();
         let src = InbxManagedSource::new(dir);
@@ -1225,7 +1225,7 @@ mod tests {
         let src = InbxManagedSource::new(dir.clone());
         let mut keys = Vec::new();
         for email in ["alice@example.com", "bob@example.com", "blind@example.com"] {
-            let (key_id, _) = keygen(&dir, "Test", email, "").await.unwrap();
+            let (key_id, _) = keygen(&dir, "Test", email, None).await.unwrap();
             let public = src.export_public(&key_id).await.unwrap();
             keys.push((key_id, public));
         }

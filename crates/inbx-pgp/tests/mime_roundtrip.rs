@@ -115,7 +115,7 @@ fn part_body(part: &[u8]) -> Vec<u8> {
 async fn sign_then_verify_roundtrip() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
         .await
         .unwrap();
     let src = InbxManagedSource::new(dir.clone());
@@ -193,7 +193,7 @@ async fn sign_then_verify_roundtrip() {
 async fn encrypt_then_decrypt_roundtrip() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Bob", "bob@example.com", "").await.unwrap();
+    let (key_id, _) = keygen(&dir, "Bob", "bob@example.com", None).await.unwrap();
     let src = InbxManagedSource::new(dir.clone());
     let pub_key = src.export_public(&key_id).await.unwrap();
 
@@ -236,7 +236,7 @@ async fn encrypt_then_decrypt_roundtrip() {
 async fn signed_and_encrypted_roundtrip() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Charlie", "charlie@example.com", "")
+    let (key_id, _) = keygen(&dir, "Charlie", "charlie@example.com", None)
         .await
         .unwrap();
     let src = InbxManagedSource::new(dir.clone());

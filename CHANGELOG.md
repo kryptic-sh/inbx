@@ -68,6 +68,24 @@ patch bumps.
   signing key; a recipient without a key leaves it on, and the send says so.
   `gnupg` accounts now need `pgp.key_fingerprint` set for replies to switch it
   on.
+- **`inbx-managed` secret keys were written without a passphrase** (0.8.0 and
+  older). The one `inbx pgp keygen` asked for went to the keyring, while the key
+  itself sat on disk in plain text, readable by other users under the usual
+  umask. A new key is now locked with that passphrase, and on Unix its file is
+  readable only by you.
+
+### Changed
+
+- **Breaking:** `inbx pgp keygen` no longer takes `--passphrase`, which other
+  processes could read from the command line. It asks on the terminal, twice,
+  and refuses an empty passphrase.
+- `inbx pgp sign` and `decrypt` ask for the passphrase on the terminal when the
+  keyring does not have it. A keyring that can't be read is now an error, not an
+  empty passphrase.
+- **Breaking** (`inbx-pgp` API): `inbx_managed::keygen` takes `Option<&str>`,
+  `None` for a key without a passphrase, refuses an empty one, and no longer
+  puts the passphrase in the keyring; `remember_passphrase` does. `Error` has
+  new `PassphraseEmpty` and `PassphraseWrong` variants.
 
 ## [0.8.0] - 2026-12-23
 

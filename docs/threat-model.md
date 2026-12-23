@@ -33,15 +33,20 @@ Terse reference. Covers data inbx owns and the threats the current codebase does
 Folder names map to directories with `/` replaced by `.` (Maildir++), so
 `INBOX/Work` lands at `<acct>/INBOX.Work/`.
 
-**Mode note.** `inbx-store` creates the data directory with `create_dir_all` but
-does not explicitly `chmod` the SQLite files. File mode is set by the process
-umask (typically `0600` or `0640` depending on user config). The same applies to
-Maildir files, cached `.ics` events, log files, and `inbx-managed` key files —
-users who need hard `0600` should set `umask 0077` in their shell profile. The
-two exceptions that do set an explicit mode: the sync daemon's IPC socket is
-chmod `0600`, and `inbx-pgp::gnupg` chmods the **throw-away** temp homedirs it
-builds for verify / import to `0o700`. inbx never chmods the user's real
-`~/.gnupg` — that stays gpg's responsibility.
+**Mode note.** A new `inbx-managed` secret key file is created `0600` on Unix,
+and its key material is locked with your passphrase. Windows has no mode bits:
+the file gets the access list of its directory, which inside a user profile
+admits that user, the system and administrators; a `pgp.managed_dir` outside the
+profile gets whatever that directory allows. For everything else, `inbx-store`
+creates the data directory with `create_dir_all` but does not explicitly `chmod`
+the SQLite files. File mode is set by the process umask (typically `0600` or
+`0640` depending on user config). The same applies to Maildir files, cached
+`.ics` events, log files, and `inbx-managed` public key files — users who need
+hard `0600` should set `umask 0077` in their shell profile. The two exceptions
+that do set an explicit mode: the sync daemon's IPC socket is chmod `0600`, and
+`inbx-pgp::gnupg` chmods the **throw-away** temp homedirs it builds for verify /
+import to `0o700`. inbx never chmods the user's real `~/.gnupg` — that stays
+gpg's responsibility.
 
 ---
 

@@ -19,7 +19,7 @@ async fn sign_verify_round_trip() {
     let dir = tmp.path().to_path_buf();
 
     // Generate a key (empty passphrase so keyring isn't needed).
-    let (key_id, _sec_path) = keygen(&dir, "Test User", "test@example.com", "")
+    let (key_id, _sec_path) = keygen(&dir, "Test User", "test@example.com", None)
         .await
         .expect("keygen failed");
 
@@ -61,7 +61,7 @@ async fn encrypt_decrypt_round_trip() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
 
-    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
         .await
         .expect("keygen");
 
@@ -88,7 +88,7 @@ async fn list_keys_returns_generated() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
 
-    let (key_id, _) = keygen(&dir, "Bob", "bob@example.com", "")
+    let (key_id, _) = keygen(&dir, "Bob", "bob@example.com", None)
         .await
         .expect("keygen");
 
@@ -106,11 +106,11 @@ async fn list_keys_returns_generated() {
 async fn a_hidden_recipient_can_decrypt_but_is_not_named() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (alice, _) = keygen(&dir, "Alice", "alice@example.com", "")
+    let (alice, _) = keygen(&dir, "Alice", "alice@example.com", None)
         .await
         .expect("keygen");
     let bob_dir = tempfile::tempdir().unwrap();
-    let (bob, _) = keygen(bob_dir.path(), "Bob", "bob@example.com", "")
+    let (bob, _) = keygen(bob_dir.path(), "Bob", "bob@example.com", None)
         .await
         .expect("keygen");
 
@@ -145,10 +145,10 @@ async fn a_hidden_recipient_can_decrypt_but_is_not_named() {
 async fn a_subkey_the_owner_did_not_sign_is_not_encrypted_to() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (victim, _) = keygen(&dir, "Victim", "victim@example.com", "")
+    let (victim, _) = keygen(&dir, "Victim", "victim@example.com", None)
         .await
         .expect("keygen");
-    let (other, _) = keygen(&dir, "Other", "other@example.com", "")
+    let (other, _) = keygen(&dir, "Other", "other@example.com", None)
         .await
         .expect("keygen");
     let src = InbxManagedSource::new(dir);
@@ -177,7 +177,7 @@ async fn an_input_with_two_keys_is_refused() {
     let mut blocks = String::new();
     let mut packets = Vec::new();
     for email in ["a@example.com", "b@example.com"] {
-        let (key_id, _) = keygen(&dir, "Test", email, "").await.expect("keygen");
+        let (key_id, _) = keygen(&dir, "Test", email, None).await.expect("keygen");
         let armored = src.export_public(&key_id).await.expect("export").0;
         SignedPublicKey::from_armor_single(armored.as_bytes())
             .expect("parse")

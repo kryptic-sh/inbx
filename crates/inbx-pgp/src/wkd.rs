@@ -258,7 +258,7 @@ mod tests {
 
         let tmp = tempfile::tempdir().unwrap();
         let (key_id, _) =
-            crate::inbx_managed::keygen(tmp.path(), "WKD Test", "wkd-test@example.com", "")
+            crate::inbx_managed::keygen(tmp.path(), "WKD Test", "wkd-test@example.com", None)
                 .await
                 .expect("keygen");
 

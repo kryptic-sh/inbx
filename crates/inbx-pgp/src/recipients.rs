@@ -115,7 +115,9 @@ mod tests {
 
     /// Write a new key for `email` into `dir`; returns its public half.
     async fn key_for(dir: &Path, email: &str) -> String {
-        let (key_id, _) = inbx_managed::keygen(dir, "Test", email, "").await.unwrap();
+        let (key_id, _) = inbx_managed::keygen(dir, "Test", email, None)
+            .await
+            .unwrap();
         inbx_managed::InbxManagedSource::new(dir.to_path_buf())
             .export_public(&key_id)
             .await

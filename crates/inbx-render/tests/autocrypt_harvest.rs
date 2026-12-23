@@ -11,7 +11,7 @@ use inbx_render::{RemotePolicy, render_message_with_pgp};
 async fn render_surfaces_autocrypt_header() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
         .await
         .unwrap();
     let src = InbxManagedSource::new(dir.clone());
@@ -64,7 +64,7 @@ async fn render_surfaces_autocrypt_header() {
 async fn alice_header() -> (String, String) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
         .await
         .unwrap();
     let armored = InbxManagedSource::new(dir)

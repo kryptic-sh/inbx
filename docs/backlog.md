@@ -203,8 +203,8 @@ owner approved fixing the PGP ones first; the plan's gate gives the order.
   level. On Windows `\` allows full traversal.
 - **A proxy password can reach errors and logs.** `ProxyConfig::parse` puts the
   whole URL, user info included, in its "invalid proxy URL" error.
-- **`inbx pgp keygen --passphrase` and `inbx oauth set-client --client-secret`**
-  put a secret on the command line, where other processes can read it.
+- **`inbx oauth set-client --client-secret`** puts a secret on the command line,
+  where other processes can read it.
 
 ## Bugs
 

@@ -1,4 +1,4 @@
-//! The completion and man page flags, run through the built binary.
+//! The command line, run through the built binary.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -127,4 +127,13 @@ username = "me@example.com"
     assert!(!out.status.success(), "stdout: {stdout}");
     assert!(stderr.contains("carol"), "{stderr}");
     assert!(!stdout.contains("queued"), "{stdout}");
+}
+
+#[test]
+fn keygen_takes_no_passphrase_on_the_command_line() {
+    let home = tempfile::tempdir().unwrap();
+    let out = inbx(home.path(), &["pgp", "keygen", "--passphrase", "hunter2"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("unexpected argument"), "got {stderr:?}");
 }

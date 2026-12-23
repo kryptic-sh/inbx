@@ -2,7 +2,7 @@
 //!
 //! Keys are stored as ASCII-armored files in a per-account directory:
 //!   `<managed_dir>/<fingerprint>.pub.asc`  — public key
-//!   `<managed_dir>/<fingerprint>.sec.asc`  — secret key
+//!   `<managed_dir>/<fingerprint>.sec.asc`  — secret key, locked with a passphrase
 
 use std::{
     io::BufReader,
@@ -10,7 +10,10 @@ use std::{
 };
 
 use pgp::{
-    composed::{ArmorOptions, Deserializable, DetachedSignature, Message, MessageBuilder},
+    composed::{
+        ArmorOptions, Deserializable, DetachedSignature, Esk, Message, MessageBuilder,
+        SignedSecretKey,
+    },
     crypto::{hash::HashAlgorithm, sym::SymmetricKeyAlgorithm},
     types::{KeyDetails, Password, Timestamp},
 };
@@ -19,8 +22,14 @@ use rand::thread_rng;
 use crate::{
     ArmoredKey, Ciphertext, KeyId, KeySource, Plaintext, Signature, VerifyResult,
     error::{Error, Result},
+    secret_key::{is_locked, kept_passphrase, lock, opens, staged},
     usable::encryption_key,
 };
+
+pub use crate::secret_key::remember_passphrase;
+
+/// Asks the user for the passphrase of the key with this fingerprint.
+type PassphrasePrompt = Box<dyn Fn(&str) -> std::io::Result<String> + Send + Sync>;
 
 /// The one public key in `armored`. Reading only the first of several would
 /// leave recipients out.
@@ -46,11 +55,25 @@ fn sole_public_key(armored: &str) -> Result<pgp::composed::SignedPublicKey> {
 /// Backend that stores keys in a local directory and uses rpgp for all crypto.
 pub struct InbxManagedSource {
     pub managed_dir: PathBuf,
+    prompt: Option<PassphrasePrompt>,
 }
 
 impl InbxManagedSource {
     pub fn new(managed_dir: PathBuf) -> Self {
-        Self { managed_dir }
+        Self {
+            managed_dir,
+            prompt: None,
+        }
+    }
+
+    /// Call `prompt` with a key's fingerprint when the keyring has no
+    /// passphrase that opens it.
+    pub fn with_passphrase_prompt(
+        mut self,
+        prompt: impl Fn(&str) -> std::io::Result<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.prompt = Some(Box::new(prompt));
+        self
     }
 
     fn sec_path(&self, fingerprint: &str) -> PathBuf {
@@ -106,16 +129,52 @@ impl InbxManagedSource {
         Err(Error::KeyNotFound(key.0.clone()))
     }
 
-    fn load_passphrase(&self, fingerprint: &str) -> Result<Password> {
-        let entry = keyring::Entry::new("inbx-pgp", fingerprint)?;
-        match entry.get_password() {
-            Ok(pw) => Ok(pw.into()),
-            Err(keyring::Error::NoEntry) => Err(Error::PassphraseMissing {
-                fingerprint: fingerprint.to_owned(),
-            }),
-            Err(e) => Err(Error::Keyring(e)),
+    /// What opens `key`: nothing for a key without a passphrase, else the
+    /// keyring's, else what the user types.
+    fn passphrase(&self, fingerprint: &str, key: &SignedSecretKey) -> Result<Password> {
+        if !is_locked(key) {
+            return Ok(Password::empty());
         }
+        let wrong = || Error::PassphraseWrong {
+            fingerprint: fingerprint.to_owned(),
+        };
+        let kept = kept_passphrase(fingerprint);
+        if let Ok(Some(kept)) = &kept {
+            let kept = Password::from(kept.as_str());
+            if opens(key, &kept) {
+                return Ok(kept);
+            }
+        }
+        if let Some(prompt) = &self.prompt {
+            let typed = Password::from(prompt(fingerprint)?);
+            return if opens(key, &typed) {
+                Ok(typed)
+            } else {
+                Err(wrong())
+            };
+        }
+        Err(match kept {
+            Ok(Some(_)) => wrong(),
+            Ok(None) => Error::PassphraseMissing {
+                fingerprint: fingerprint.to_owned(),
+            },
+            Err(e) => e,
+        })
     }
+}
+
+/// Whether one of `esks` may be for `key`.
+fn is_addressed(esks: &[Esk], key: &SignedSecretKey) -> bool {
+    esks.iter().any(|esk| match esk {
+        Esk::PublicKeyEncryptedSessionKey(esk) => {
+            esk.match_identity(key.primary_key.public_key())
+                || key
+                    .secret_subkeys
+                    .iter()
+                    .any(|subkey| esk.match_identity(subkey.key.public_key()))
+        }
+        Esk::SymKeyEncryptedSessionKey(_) => false,
+    })
 }
 
 #[async_trait::async_trait]
@@ -155,7 +214,7 @@ impl KeySource for InbxManagedSource {
     async fn sign_detached(&self, key: &KeyId, data: &[u8]) -> Result<Signature> {
         let skey = self.load_secret_key(key)?;
         let fpr = skey.primary_key.fingerprint().to_string();
-        let pw = self.load_passphrase(&fpr).unwrap_or(Password::empty());
+        let pw = self.passphrase(&fpr, &skey)?;
 
         let mut rng = thread_rng();
         let sig = DetachedSignature::sign_binary_data(
@@ -263,9 +322,27 @@ impl KeySource for InbxManagedSource {
             return Err(Error::KeyNotFound("no managed keys found".into()));
         }
 
+        let esks = match Message::from_bytes(ciphertext.0.as_slice())
+            .map_err(|e| Error::Rpgp(e.to_string()))?
+        {
+            Message::Encrypted { esk, .. } => Some(esk),
+            _ => None,
+        };
+
         // Try each secret key until one decrypts successfully.
+        let mut locked = None;
         for (fpr, skey) in &all_keys {
-            let pw = self.load_passphrase(fpr).unwrap_or(Password::empty());
+            // No passphrase is asked for a key the message is not for.
+            if esks.as_ref().is_some_and(|esks| !is_addressed(esks, skey)) {
+                continue;
+            }
+            let pw = match self.passphrase(fpr, skey) {
+                Ok(pw) => pw,
+                Err(e) => {
+                    locked = Some(e);
+                    continue;
+                }
+            };
             // Re-parse from bytes each attempt (Message is not Clone).
             let message = Message::from_bytes(ciphertext.0.as_slice())
                 .map_err(|e| Error::Rpgp(e.to_string()))?;
@@ -286,24 +363,31 @@ impl KeySource for InbxManagedSource {
             }
         }
 
-        Err(Error::GpgFailed(
-            "no matching key found for decryption".into(),
-        ))
+        Err(locked
+            .unwrap_or_else(|| Error::GpgFailed("no matching key found for decryption".into())))
     }
 }
 
 /// Generate an Ed25519 primary key + X25519 encryption subkey in `managed_dir`,
-/// store the passphrase in the keyring (if non-empty), and return
-/// `(KeyId(fingerprint), path_to_sec_key)`.
+/// locked with `passphrase`, and return `(KeyId(fingerprint), path_to_sec_key)`.
+/// `None` writes a key without one, which inbx never asks for.
+/// [`remember_passphrase`] keeps the passphrase in the keyring.
+///
+/// # Errors
+///
+/// When the passphrase is empty, or the key can't be made or written.
 pub async fn keygen(
     managed_dir: &Path,
     name: &str,
     email: &str,
-    passphrase: &str,
+    passphrase: Option<&str>,
 ) -> Result<(KeyId, PathBuf)> {
     use pgp::composed::{EncryptionCaps, KeyType, SecretKeyParamsBuilder, SubkeyParamsBuilder};
     use smallvec::smallvec;
 
+    if passphrase == Some("") {
+        return Err(Error::PassphraseEmpty);
+    }
     std::fs::create_dir_all(managed_dir)?;
 
     let uid = format!("{name} <{email}>");
@@ -326,32 +410,31 @@ pub async fn keygen(
         .build()
         .map_err(|e| Error::Rpgp(e.to_string()))?;
 
-    let secret_key = key_params
+    let mut secret_key = key_params
         .generate(&mut rng)
         .map_err(|e| Error::Rpgp(e.to_string()))?;
+    if let Some(passphrase) = passphrase {
+        lock(&mut secret_key, passphrase)?;
+    }
 
     let fingerprint = secret_key.primary_key.fingerprint().to_string();
 
-    // Write public key.
+    // The secret key first: a public key without it would be one to which mail
+    // can be encrypted and never read.
+    let sec_path = managed_dir.join(format!("{fingerprint}.sec.asc"));
+    let sec_armor = secret_key
+        .to_armored_string(ArmorOptions::default())
+        .map_err(|e| Error::Rpgp(e.to_string()))?;
+    staged(&sec_path, sec_armor.as_bytes())?
+        .persist(&sec_path)
+        .map_err(|e| Error::Io(e.error))?;
+
     let pub_path = managed_dir.join(format!("{fingerprint}.pub.asc"));
     let pub_key = secret_key.to_public_key();
     let pub_armor = pub_key
         .to_armored_string(ArmorOptions::default())
         .map_err(|e| Error::Rpgp(e.to_string()))?;
     std::fs::write(&pub_path, &pub_armor)?;
-
-    // Write secret key (unencrypted for now; passphrase stored in keyring separately).
-    let sec_path = managed_dir.join(format!("{fingerprint}.sec.asc"));
-    let sec_armor = secret_key
-        .to_armored_string(ArmorOptions::default())
-        .map_err(|e| Error::Rpgp(e.to_string()))?;
-    std::fs::write(&sec_path, &sec_armor)?;
-
-    // Store passphrase in keyring if provided.
-    if !passphrase.is_empty() {
-        let entry = keyring::Entry::new("inbx-pgp", &fingerprint)?;
-        entry.set_password(passphrase)?;
-    }
 
     Ok((KeyId(fingerprint), sec_path))
 }

@@ -62,7 +62,7 @@ fn render_passthrough_no_pgp() {
 async fn render_signed_message_verifies() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
         .await
         .unwrap();
     let src = InbxManagedSource::new(dir.clone());
@@ -91,7 +91,7 @@ async fn render_signed_message_verifies() {
 async fn render_encrypted_message_decrypts() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Bob", "bob@example.com", "").await.unwrap();
+    let (key_id, _) = keygen(&dir, "Bob", "bob@example.com", None).await.unwrap();
     let src = InbxManagedSource::new(dir.clone());
     let pub_key = src.export_public(&key_id).await.unwrap();
 
@@ -126,7 +126,7 @@ async fn render_encrypted_message_decrypts() {
 async fn verify_uses_sender_key_from_lookup() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
         .await
         .unwrap();
     let src = InbxManagedSource::new(dir.clone());
@@ -164,7 +164,7 @@ async fn verify_uses_sender_key_from_lookup() {
 async fn verify_falls_back_when_no_stored_pubkey() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", "")
+    let (key_id, _) = keygen(&dir, "Alice", "alice@example.com", None)
         .await
         .unwrap();
     let src = InbxManagedSource::new(dir.clone());
