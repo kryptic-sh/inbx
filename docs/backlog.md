@@ -1,39 +1,5 @@
 # Backlog
 
-## Write a refactor plan: file sizes, seams and names (asked by the owner, 2026-12-23)
-
-`AGENTS.md` now carries the org-wide rules on file size, seams, splitting and
-naming. Write the plan that brings this repo in line with them, as
-`docs/plan/NN-file-splits.md`, listed in `docs/plan/00-index.md` (neither exists
-yet). No split starts before the plan is reviewed.
-
-Past the limits (over 1,500 production or 3,000 test lines), measured at
-`6e1a992` with inline `#[cfg(test)]` modules counted as tests:
-
-| File                          | Production | Tests |
-| ----------------------------- | ---------- | ----- |
-| `apps/inbx/src/main.rs`       | 4,393      | 212   |
-| `apps/inbx/src/tui/app.rs`    | 2,907      | 299   |
-| `crates/inbx-net/src/jmap.rs` | 1,697      | 423   |
-| `apps/inbx/src/tui/binds.rs`  | 1,625      | 376   |
-
-Between 1,000 and 1,500 production lines, to check for a second responsibility:
-`apps/inbx/src/tui/render.rs` (1,263), `crates/inbx-store/src/lib.rs` (1,188).
-
-The plan needs:
-
-- **Seams.** Read each file whole and list its responsibilities; name each new
-  module for what it owns. The line counts say where to look, not where to cut.
-- **Long functions** that need cutting at their steps, whatever their file's
-  size (not measured yet).
-- **Names** that break the naming rules, listed from a read of the config keys,
-  environment variables, CLI flags, constants, tests and modules (not checked
-  yet). Existing names that break the rules are renamed too, each in a commit of
-  its own.
-- **Order:** one slice per file, set against the other open plans and branches
-  that touch the same files. The `hjkl-*` entry under Dependencies may change
-  `binds.rs` too.
-
 ## Scope PR CI runs to the jobs a change needs (asked by the owner, 2026-11-28)
 
 A pull request runs every CI job, whatever files it touches. Run only the jobs
@@ -214,6 +180,127 @@ whose inputs changed, judged from the PR's changed files. Not started.
   names `secret-service?/crypto-rust` (a weak dependency feature). Cargo's
   lockfile keeps the optional `secret-service` dependency anyway, though nothing
   activates it, so they stay until keyring drops that feature.
+
+## Security bugs
+
+Found by reading the code on 2026-12-23 at `aba39e0`, for the
+[refactor plan](plan/01-refactor.md). The GnuPG one was reproduced with `gpg`
+alone; the rest were not reproduced. None has a test. The owner approved fixing
+the PGP ones first; the plan's gate gives the order.
+
+- **Any sender can replace any contact's PGP key.** `harvest_autocrypt`
+  (`inbx-sync`) and `cmd_fetch` store the `Autocrypt:` key under the header's
+  own `addr=`, and `store_autocrypt` overwrites. `extract_autocrypt_header` also
+  matches the text anywhere in the message. The fix reads headers only, takes
+  exactly one `Autocrypt:` header, requires `addr` to equal the single `From`,
+  and never silently replaces a different fingerprint, since `From` can be
+  forged. Effect today: a stored key turns on encrypt and sign for a reply
+  (`maybe_enable_autocrypt`), so on an account without PGP one mail can block
+  replies to a contact until both are turned off. Harvesting needs `--bodies`
+  (`inbx fetch`, `inbx watch --bodies` or the daemon); the TUI never does it.
+  Releases up to 0.8.0 stored keys unchecked, so stored keys count as unverified
+  until the user confirms them.
+- **TUI encryption picks the wrong recipients.** `prepare_composer_mime`
+  encrypts to every `*.pub.asc` in its key directory, not to the message's
+  recipients.
+- **PGP mail from the TUI reaches only the last To and Cc, and no Bcc.**
+  `write_outer_headers` writes one `To:` or `Cc:` header per address and no
+  `Bcc:`; `envelope_from_raw` reads the last header of each name.
+- **Bcc is written into the message.** `Composer::to_mime` adds the header. In
+  plain mail, whether recipients see it depends on the server; inside PGP mail
+  it is in the signed or encrypted part, which no server can strip. The fix
+  keeps Bcc in the stored message, leaves it out of the PGP inner part, and has
+  `send_message` strip it just before SMTP.
+- **Drafts of encrypted mail are uploaded in plain text.** `save_draft` calls
+  `to_mime`.
+- **The inbx-managed secret key is written unencrypted.** `inbx_managed::keygen`
+  writes `<fingerprint>.sec.asc`, primary key and subkey both, with no
+  passphrase and the default mode (0644 under the usual umask). The passphrase
+  goes to the keyring and protects nothing on disk. `sign_detached` and
+  `decrypt` turn a keyring failure into an empty passphrase. Existing keys count
+  as exposed. `SECURITY.md` reads as if the passphrase protected them, and
+  `docs/threat-model.md` is wrong on the modes: it says `0600` or `0640`.
+- **GnuPG encrypts to the wrong set of keys.** `GnuPgSource::encrypt_to` ignores
+  the result of each key import, so it can encrypt to fewer recipients than
+  asked. It then takes every key it imported, so a file holding two keys
+  encrypts to both.
+- **Without `HOME`, keys fall back to `/tmp/inbx-pgp`** (`dirs_data_dir` in
+  `inbx-pgp`), a directory other users can create first.
+- **A server folder name can leave the account directory.** `Store::maildir_for`
+  replaces only `/`. On Linux and macOS only a folder named `..` escapes, by one
+  level. On Windows `\` allows full traversal.
+- **A proxy password can reach errors and logs.** `ProxyConfig::parse` puts the
+  whole URL, user info included, in its "invalid proxy URL" error.
+- **`inbx pgp keygen --passphrase` and `inbx oauth set-client --client-secret`**
+  put a secret on the command line, where other processes can read it.
+
+## Bugs
+
+Found the same way, on the same tree. Not reproduced.
+
+- **JMAP sending sends no `identityId`.** `JmapClient::send_mime` creates the
+  `EmailSubmission` without it, and RFC 8621 gives the property no default, so a
+  server should refuse it. Not tried. Fix it before more sends go to JMAP.
+- **`inbx send --attach` loses headers.** `rebuild_with_attachments` keeps only
+  subject, recipient addresses and text, so `In-Reply-To`, `References` and
+  display names are dropped.
+- **`pgp keygen` and the key lookup use different directories.** With
+  `pgp.managed_dir` unset, keygen writes to `<data>/<account>/pgp`
+  (`managed_dir_for`) but `key_source_for` reads `~/.local/share/inbx/pgp`, so
+  `pgp list`, sign and decrypt do not find the new key. Fix it last of the PGP
+  fixes: before the recipient fix it would make the TUI encrypt to your own key
+  only and report "sent".
+- **PGP mail is dated 1970 and has no `Message-ID`** (`outer_headers` passes
+  `None` for both).
+- **Some sent mail leaves no Sent copy.** The TUI does not append to Sent on
+  IMAP, and `JmapClient::send_mime` destroys its copy after submission
+  (`onSuccessDestroyEmail`).
+- **Graph and JMAP accounts send through SMTP** everywhere but `inbx send`: the
+  TUI composer, calendar replies, read receipts, `mailto:` unsubscribe and every
+  outbox drain call `send_message`.
+- **`oauth.rs` asks only for Outlook IMAP and SMTP scopes**, so Graph should
+  reject the token. Not tried against the service.
+- **`GraphClient::send_mime` posts raw MIME.** Microsoft's "Send emails with
+  MIME content" page asks for a base64 body. Checked against that page, not the
+  service. This and the scopes come before Graph sending.
+- **A server date with month 14 or more panics.** `parse_jmap_date` and
+  `parse_graph_date` index `days_in_month` with it.
+- **`graph fetch` and `jmap fetch` store mail under `Inbox`**, while `inbx list`
+  and others default to `INBOX` and match case-sensitively, so they show
+  nothing. Fixing it needs a new migration or a lookup that accepts both, for
+  rows already stored.
+- **Downloaded bodies are marked read on disk.** `cmd_fetch` and `sync_once`
+  pass `\Seen` to `write_maildir` whatever the message's flags.
+- **The TUI shows unselectable folders after a folder create, rename or
+  delete.** `handle_task_result` reloads with `list_folders`, not
+  `list_selectable_folders`.
+- **OAuth login from the TUI cannot work as shown.** The status says "opening
+  browser", nothing opens one, and `oauth::login` prints the URL over the
+  alternate screen.
+- **The TUI outbox drain hides store errors.** `do_drain_outbox` ignores a
+  failed `outbox_delete`, so the mail is sent again next time, and reports 0
+  sent and 0 failed when `outbox_list` fails.
+- **`mailto:` unsubscribe turns `+` into a space** (`url_decode`), which changes
+  plus addresses.
+- **A comma in a quoted display name splits the address** (`parse_addresses` in
+  `inbx-composer`).
+- **Saving an attachment overwrites** a file of the same name in the download
+  directory (`save_attachment`).
+- **Flags silently ignored:** `inbx graph fetch --limit`, `inbx export --uid`
+  without `--eml`, and `inbx fetch --since` on JMAP and Graph, which only warns.
+- **The terminal stays in raw mode** if the splash screen returns an error
+  (`tui::run`).
+- **Test code makes a reference from a dangling pointer.** The `from_key` tests
+  in `binds.rs` turn `std::ptr::dangling()` into a `&App`, which is undefined
+  behaviour even though nothing reads it. `from_key` needs only what the gates
+  read.
+- **The `gnupg` source may pick someone else's key as signer.** It lists public
+  keys, and without `key_fingerprint` the TUI takes the first one as the signer.
+- **Autocrypt is easy to miss.** TUI body fetches never harvest it. With the fix
+  on the `fix/pgp` branch, a daemon without `--notify` only logs a changed key.
+- **Non-ASCII names and subjects break the headers of signed and encrypted
+  mail.** `write_outer_headers` writes `From`, `To`, `Cc` and `Subject` as they
+  are, with no RFC 2047 encoding.
 
 ## Mail index
 
