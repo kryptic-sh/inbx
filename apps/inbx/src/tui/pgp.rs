@@ -2,12 +2,18 @@
 
 use inbx_composer::{Composer, PgpFlags};
 use inbx_config::Account;
+use inbx_contacts::PubkeyLookup;
 
 /// The keys a message is signed and encrypted with.
 pub(super) struct PgpKeys {
     pub source: Box<dyn inbx_pgp::KeySource>,
     pub signer: inbx_pgp::KeyId,
+    /// The keys of the To and Cc recipients, and the sender's when signing.
     pub recipients: Vec<inbx_pgp::ArmoredKey>,
+    /// The keys of the Bcc recipients.
+    pub hidden: Vec<inbx_pgp::ArmoredKey>,
+    /// What the sender should know about the message once it is sent.
+    pub notice: Option<&'static str>,
 }
 
 /// The signing side of an account's PGP: its config, where the keys are, and
@@ -53,11 +59,22 @@ async fn signer_for(
 }
 
 /// The keys `composer`'s sign and encrypt flags need, or why they can't be had.
-pub(super) async fn keys_for(account: &Account, composer: &Composer) -> Result<PgpKeys, String> {
+///
+/// Each recipient's key is the `*.pub.asc` for their address in the key
+/// directory, or the one in `contacts`, which hands out confirmed keys only.
+/// The account's own address is served by its signing key.
+pub(super) async fn keys_for(
+    account: &Account,
+    composer: &Composer,
+    contacts: Option<&dyn PubkeyLookup>,
+) -> Result<PgpKeys, String> {
     let (pgp_cfg, source, signer) = signer_for(account).await?;
 
-    let recipients = if composer.pgp.encrypt {
-        let managed_dir = pgp_cfg.managed_dir.clone().unwrap_or_else(|| {
+    let mut recipients = Vec::new();
+    let mut hidden = Vec::new();
+    let mut notice = None;
+    if composer.pgp.encrypt {
+        let dir = pgp_cfg.managed_dir.clone().unwrap_or_else(|| {
             let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
             std::path::PathBuf::from(home)
                 .join(".local")
@@ -65,41 +82,72 @@ pub(super) async fn keys_for(account: &Account, composer: &Composer) -> Result<P
                 .join("inbx")
                 .join("pgp")
         });
-        tracing::warn!(
-            "pgp encrypt: loading all pubkeys from {}; \
-             drop recipient pubkeys into that dir manually for now",
-            managed_dir.display()
-        );
-        let mut keys = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(&managed_dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                let name = p
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
-                if name.ends_with(".pub.asc")
-                    && let Ok(raw) = std::fs::read_to_string(&p)
-                {
-                    keys.push(inbx_pgp::ArmoredKey(raw));
+        let keys = inbx_pgp::RecipientKeys {
+            dir,
+            fallback: contacts,
+        };
+        let (visible, blind) = composer.recipients();
+        let is_own = |address: &str| address.eq_ignore_ascii_case(&account.email);
+        // Only a signing key, or a configured one, is known to be the
+        // account's own.
+        let to_self = visible.iter().chain(&blind).any(|a| is_own(a));
+        let mut own = None;
+        if composer.pgp.sign || (to_self && pgp_cfg.key_fingerprint.is_some()) {
+            let key = source
+                .export_public(&signer)
+                .await
+                .map_err(|e| format!("pgp: export own key: {e}"))?;
+            // A signing key need not be able to receive anything.
+            let test = source
+                .encrypt_to(std::slice::from_ref(&key), &[], b"test")
+                .await;
+            own = test.is_ok().then_some(key);
+        }
+        let mut missing = Vec::new();
+        for (addresses, found) in [(visible, &mut recipients), (blind, &mut hidden)] {
+            for address in addresses {
+                if let Some(own) = own.as_ref().filter(|_| is_own(&address)) {
+                    found.push(own.clone());
+                    continue;
+                }
+                match keys.lookup(&address).await {
+                    Ok(Some(key)) => found.push(key),
+                    Ok(None) => missing.push(address),
+                    Err(e) => return Err(format!("pgp encrypt: {e}")),
                 }
             }
         }
-        if keys.is_empty() {
-            return Err("pgp encrypt: no recipient pubkeys found in managed_dir; \
-                        drop *.pub.asc files there"
-                .into());
+        if !missing.is_empty() {
+            return Err(format!(
+                "pgp encrypt: no key for {}; put their *.pub.asc in {} or confirm one \
+                 with `inbx contacts key`",
+                missing.join(", "),
+                keys.dir.display()
+            ));
         }
-        keys
-    } else {
-        Vec::new()
-    };
+        // So the sender can read what they sent.
+        if composer.pgp.sign {
+            match own {
+                Some(own) => {
+                    if !recipients.iter().chain(&hidden).any(|k| k.0 == own.0) {
+                        recipients.push(own);
+                    }
+                }
+                None => {
+                    notice = Some(
+                        "your key has no usable encryption subkey, so you can't read the sent copy",
+                    );
+                }
+            }
+        }
+    }
 
     Ok(PgpKeys {
         source,
         signer,
         recipients,
+        hidden,
+        notice,
     })
 }
 
@@ -192,5 +240,122 @@ mod tests {
         let mut composer = encrypting(&account);
         assert_eq!(disable_unusable(&account, &mut composer).await, None);
         assert!(composer.pgp.encrypt && composer.pgp.sign);
+    }
+
+    /// Write a new key for `email` into `dir`; returns its id and public half.
+    async fn key_for(dir: &std::path::Path, email: &str) -> (String, String) {
+        use inbx_pgp::KeySource;
+
+        let (key_id, _) = inbx_pgp::inbx_managed::keygen(dir, "Test", email, "")
+            .await
+            .unwrap();
+        let public = inbx_pgp::inbx_managed::InbxManagedSource::new(dir.to_path_buf())
+            .export_public(&key_id)
+            .await
+            .unwrap();
+        (key_id.0, public.0)
+    }
+
+    /// An account whose key directory holds its own key, and that key.
+    async fn account_with_key(dir: &std::path::Path) -> (Account, String) {
+        let (fingerprint, public) = key_for(dir, "me@example.com").await;
+        let account = account(Some(inbx_pgp::PgpConfig {
+            key_source: inbx_pgp::KeySourceKind::InbxManaged,
+            key_fingerprint: Some(fingerprint),
+            managed_dir: Some(dir.to_path_buf()),
+            ..Default::default()
+        }));
+        (account, public)
+    }
+
+    /// Copy a new key's public half into `dir`, as someone else's would be.
+    async fn add_public_key(dir: &std::path::Path, email: &str) -> String {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (fingerprint, public) = key_for(elsewhere.path(), email).await;
+        std::fs::write(dir.join(format!("{fingerprint}.pub.asc")), &public).unwrap();
+        public
+    }
+
+    fn armored(keys: &[inbx_pgp::ArmoredKey]) -> Vec<&str> {
+        keys.iter().map(|key| key.0.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_recipient_without_a_key_is_refused_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (account, _) = account_with_key(dir.path()).await;
+        let mut composer = encrypting(&account);
+        composer.set_bcc("carol@example.com");
+        let why = keys_for(&account, &composer, None).await.err().unwrap();
+        assert!(why.contains("bob@example.com"), "{why}");
+        assert!(why.contains("carol@example.com"), "{why}");
+    }
+
+    #[tokio::test]
+    async fn only_the_recipients_keys_are_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let (account, own) = account_with_key(dir.path()).await;
+        let bob = add_public_key(dir.path(), "bob@example.com").await;
+        let carol = add_public_key(dir.path(), "carol@example.com").await;
+        add_public_key(dir.path(), "eve@example.com").await;
+        let mut composer = encrypting(&account);
+        composer.set_bcc("carol@example.com");
+
+        let keys = keys_for(&account, &composer, None).await.unwrap();
+        assert_eq!(armored(&keys.recipients), [bob.as_str(), own.as_str()]);
+        assert_eq!(armored(&keys.hidden), [carol.as_str()]);
+    }
+
+    #[tokio::test]
+    async fn a_contacts_key_serves_an_address_the_directory_lacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let (account, own) = account_with_key(dir.path()).await;
+        let elsewhere = tempfile::tempdir().unwrap();
+        let bob = add_public_key(elsewhere.path(), "bob@example.com").await;
+        // Stands in for the contacts store's confirmed keys.
+        let contacts = inbx_pgp::RecipientKeys {
+            dir: elsewhere.path().to_path_buf(),
+            fallback: None,
+        };
+        let composer = encrypting(&account);
+
+        let keys = keys_for(&account, &composer, Some(&contacts))
+            .await
+            .unwrap();
+        assert_eq!(armored(&keys.recipients), [bob.as_str(), own.as_str()]);
+    }
+
+    #[tokio::test]
+    async fn your_own_address_is_served_by_your_signing_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let (account, _) = account_with_key(dir.path()).await;
+        let fingerprint = account.pgp.as_ref().unwrap().key_fingerprint.clone();
+        std::fs::remove_file(dir.path().join(format!("{}.pub.asc", fingerprint.unwrap()))).unwrap();
+        let bob = add_public_key(dir.path(), "bob@example.com").await;
+        let mut composer = encrypting(&account);
+        composer.set_cc("Me@example.com");
+
+        let keys = keys_for(&account, &composer, None).await.unwrap();
+        // Bob's key and the account's own, once.
+        assert_eq!(keys.recipients.len(), 2);
+        assert_eq!(keys.recipients[0].0, bob);
+        assert!(keys.notice.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_own_key_that_cannot_receive_is_left_out_with_a_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let (account, _) = account_with_key(dir.path()).await;
+        let fingerprint = account.pgp.as_ref().unwrap().key_fingerprint.clone();
+        let own = dir.path().join(format!("{}.pub.asc", fingerprint.unwrap()));
+        // Stands in for a key with nothing to encrypt to.
+        std::fs::write(own, "no encryption key").unwrap();
+        let bob = add_public_key(dir.path(), "bob@example.com").await;
+
+        let keys = keys_for(&account, &encrypting(&account), None)
+            .await
+            .unwrap();
+        assert_eq!(armored(&keys.recipients), [bob.as_str()]);
+        assert!(keys.notice.is_some());
     }
 }

@@ -9,10 +9,12 @@ pub mod error;
 pub mod gnupg;
 pub mod inbx_managed;
 pub mod mime;
+pub mod recipients;
 pub mod wkd;
 
 pub use config::{KeySourceKind, PgpConfig};
 pub use error::{Error, Result};
+pub use recipients::RecipientKeys;
 
 /// Hex fingerprint or short key id.
 #[derive(Debug, Clone)]
@@ -65,9 +67,13 @@ pub trait KeySource: Send + Sync {
         data: &[u8],
         sig: &Signature,
     ) -> Result<VerifyResult>;
+    /// Encrypt to every key in both lists. The key IDs of `hidden_pubkeys` are
+    /// left out of the ciphertext, so the other recipients don't learn whose
+    /// they are.
     async fn encrypt_to(
         &self,
         recipient_pubkeys: &[ArmoredKey],
+        hidden_pubkeys: &[ArmoredKey],
         plaintext: &[u8],
     ) -> Result<Ciphertext>;
     async fn decrypt(&self, ciphertext: &Ciphertext) -> Result<(Plaintext, VerifyResult)>;

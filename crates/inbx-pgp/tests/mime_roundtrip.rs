@@ -198,7 +198,7 @@ async fn encrypt_then_decrypt_roundtrip() {
     let pub_key = src.export_public(&key_id).await.unwrap();
 
     let inner = b"From: alice@example.com\r\nSubject: secret\r\n\r\nSecret message\r\n";
-    let outer = encrypt_pgp_mime(&src, None, &[pub_key], inner, &test_headers())
+    let outer = encrypt_pgp_mime(&src, None, &[pub_key], &[], inner, &test_headers())
         .await
         .unwrap();
 
@@ -243,7 +243,7 @@ async fn signed_and_encrypted_roundtrip() {
     let pub_key: ArmoredKey = src.export_public(&key_id).await.unwrap();
 
     let inner = b"From: charlie@example.com\r\nSubject: signed+encrypted\r\n\r\nHello\r\n";
-    let outer = encrypt_pgp_mime(&src, Some(&key_id), &[pub_key], inner, &test_headers())
+    let outer = encrypt_pgp_mime(&src, Some(&key_id), &[pub_key], &[], inner, &test_headers())
         .await
         .unwrap();
 

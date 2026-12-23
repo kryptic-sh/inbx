@@ -567,9 +567,16 @@ fn draw_composer(f: &mut ratatui::Frame, composer: &Composer, status: &str, area
         (false, true) => " [encrypt]",
         (false, false) => "",
     };
-    let body_title = format!(
-        "body — Tab field · Ctrl-S send · Ctrl-D draft · Ctrl-Q discard · Ctrl-G s/e pgp{pgp_label} · {status}"
+    let keys = format!(
+        "body — Tab field · Ctrl-S send · Ctrl-D draft · Ctrl-Q discard · Ctrl-G s/e pgp{pgp_label}"
     );
+    // The status first: a title is cut off on the right, and this is where a
+    // refused send says why.
+    let body_title = if status.is_empty() {
+        keys
+    } else {
+        format!("{status} · {keys}")
+    };
     let body_para = Paragraph::new(composer.body_text())
         .block(pane_block(
             &body_title,
@@ -1264,6 +1271,36 @@ fn draw_sieve_wizard(f: &mut ratatui::Frame, app: &App, area: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_composer_status_shows_on_a_narrow_terminal() {
+        let mut composer = Composer::new_blank(inbx_composer::Identity {
+            email: "me@example.com".into(),
+            name: None,
+            signature: None,
+        });
+        composer.pgp = inbx_composer::PgpFlags {
+            sign: true,
+            encrypt: true,
+        };
+        let status = "pgp encrypt: no key for bob@example.com";
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| {
+                let area = f.area();
+                draw_composer(f, &composer, status, area);
+            })
+            .unwrap();
+        let screen: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(screen.contains(status), "{screen}");
+    }
 
     fn ctx() -> StatusCtx<'static> {
         StatusCtx {

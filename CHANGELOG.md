@@ -24,6 +24,36 @@ patch bumps.
   `inbx contacts key <email> --confirm <fingerprint>`. It refuses a copy of the
   key that nothing can be encrypted to. If the key is not theirs,
   `inbx contacts remove <email>` and fetch their next message.
+- **Bcc names were sent to every recipient** (0.8.0 and older). Mail sent over
+  SMTP with a `Bcc` line carried it, inside the signed or encrypted part too, so
+  assume that everyone on such a message saw whom it was blind-copied to. The
+  line is now removed before SMTP and left out of the signed and encrypted part,
+  and an encrypted message does not name the key of a Bcc recipient. **Restart
+  the sync daemon after upgrading**: a 0.8.0 one still running would send the
+  `Bcc` line of newly written mail to every recipient.
+- **Encrypted mail from the TUI was encrypted to the wrong keys**: to every
+  `*.pub.asc` in one directory, whoever the message was for. Each recipient
+  could see the key IDs of everyone whose key you kept there, and anyone of them
+  who got hold of the message could read it. It is now encrypted to one key per
+  recipient: the `*.pub.asc` in that directory with their address, or their
+  confirmed contact key; if they have both and the two differ, nothing is sent.
+  A recipient with no key is named and nothing is sent. Your own address uses
+  your own key, and when signing, the message is encrypted to it too, unless it
+  has no usable encryption subkey, which the status line then says.
+- **Signed or encrypted mail did not reach everyone**: only the last `To` and
+  `Cc` address got it, and no `Bcc` address. Send again whatever had more than
+  one. Signed or encrypted mail that 0.8.0 left in the outbox is no longer sent:
+  find it with `inbx outbox list`, then `inbx outbox remove <id>` and write it
+  again.
+- **A recipient could be left out of mail that was reported sent**: a `To`, `Cc`
+  or `Bcc` entry without an address (`bob@example.com, carol`) is now refused by
+  name over SMTP while it can still be corrected: the TUI keeps the composer
+  open and says why at the start of its title, and `inbx send` exits with the
+  error instead of queueing it. Also, a quoted name with a comma
+  (`"Doe, John" <john@example.com>`) is one recipient. `inbx send --attach` kept
+  only the last line of each of those headers; it now keeps them all.
+- Signed and encrypted mail was dated 1970, had no `Message-ID`, and did not
+  thread as a reply.
 - A reply could be refused because it had switched PGP on for an account that
   cannot use it. It now does so only for an account with a PGP config and a
   signing key; a recipient without a key leaves it on, and the send says so.

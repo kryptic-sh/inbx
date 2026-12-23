@@ -1,7 +1,8 @@
 use inbx_pgp::{
-    KeySource,
+    ArmoredKey, KeySource,
     inbx_managed::{InbxManagedSource, keygen},
 };
+use pgp::composed::{ArmorOptions, Deserializable, Esk, Message, SignedPublicKey};
 
 #[tokio::test]
 async fn sign_verify_round_trip() {
@@ -60,7 +61,7 @@ async fn encrypt_decrypt_round_trip() {
 
     let plaintext = b"Secret message for Alice";
     let ciphertext = src
-        .encrypt_to(&[pub_key], plaintext)
+        .encrypt_to(&[pub_key], &[], plaintext)
         .await
         .expect("encrypt_to");
 
@@ -90,4 +91,71 @@ async fn list_keys_returns_generated() {
         keys.iter().any(|(k, _)| k.0 == key_id.0),
         "generated key should appear in list"
     );
+}
+
+#[tokio::test]
+async fn a_hidden_recipient_can_decrypt_but_is_not_named() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let (alice, _) = keygen(&dir, "Alice", "alice@example.com", "")
+        .await
+        .expect("keygen");
+    let bob_dir = tempfile::tempdir().unwrap();
+    let (bob, _) = keygen(bob_dir.path(), "Bob", "bob@example.com", "")
+        .await
+        .expect("keygen");
+
+    let src = InbxManagedSource::new(dir);
+    let bob_src = InbxManagedSource::new(bob_dir.path().to_path_buf());
+    let alice_pub = src.export_public(&alice).await.expect("export_public");
+    let bob_pub = bob_src.export_public(&bob).await.expect("export_public");
+    let ciphertext = src
+        .encrypt_to(&[alice_pub], &[bob_pub], b"for both")
+        .await
+        .expect("encrypt_to");
+
+    let Message::Encrypted { esk, .. } =
+        Message::from_bytes(ciphertext.0.as_slice()).expect("parse")
+    else {
+        panic!("not encrypted");
+    };
+    let hidden: Vec<bool> = esk
+        .iter()
+        .map(|esk| match esk {
+            Esk::PublicKeyEncryptedSessionKey(key) => key.id().expect("key id").is_wildcard(),
+            Esk::SymKeyEncryptedSessionKey(_) => panic!("no password was used"),
+        })
+        .collect();
+    assert_eq!(hidden, [false, true]);
+
+    let (plain, _) = bob_src.decrypt(&ciphertext).await.expect("decrypt");
+    assert_eq!(plain.0, b"for both");
+}
+
+#[tokio::test]
+async fn a_subkey_the_owner_did_not_sign_is_not_encrypted_to() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let (victim, _) = keygen(&dir, "Victim", "victim@example.com", "")
+        .await
+        .expect("keygen");
+    let (other, _) = keygen(&dir, "Other", "other@example.com", "")
+        .await
+        .expect("keygen");
+    let src = InbxManagedSource::new(dir);
+    let parse = |armored: &str| {
+        SignedPublicKey::from_armor_single(armored.as_bytes())
+            .expect("parse")
+            .0
+    };
+    let mut forged = parse(&src.export_public(&victim).await.expect("export").0);
+    forged.public_subkeys =
+        parse(&src.export_public(&other).await.expect("export").0).public_subkeys;
+    let forged = ArmoredKey(
+        forged
+            .to_armored_string(ArmorOptions::default())
+            .expect("armor"),
+    );
+
+    assert!(src.encrypt_to(&[forged], &[], b"secret").await.is_err());
 }

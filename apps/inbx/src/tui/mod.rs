@@ -340,7 +340,7 @@ async fn handle_task_result(app: &mut App, result: tasks::TaskResult) -> Result<
                 Err(e) => format!("oauth login failed: {e}"),
             };
         }
-        TaskResult::ComposerSent { result } => {
+        TaskResult::ComposerSent { result, notice } => {
             app.complete_pending();
             match result {
                 Ok(bytes) => {
@@ -354,6 +354,9 @@ async fn handle_task_result(app: &mut App, result: tasks::TaskResult) -> Result<
                     // Leave composer as None (it was moved into the task).
                     app.status = e;
                 }
+            }
+            if let Some(notice) = notice {
+                app.status = format!("{}; {notice}", app.status);
             }
         }
         TaskResult::ExpungeDone { result } => {

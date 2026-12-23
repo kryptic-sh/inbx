@@ -1359,6 +1359,29 @@ async fn cmd_template(action: TemplateCmd) -> Result<()> {
     Ok(())
 }
 
+/// The addresses in every `name` header of `parsed`, comma-separated. An entry
+/// without one is an error, not a recipient to leave out.
+fn every_address(parsed: &mail_parser::Message<'_>, name: &str) -> Result<String> {
+    let mut found = Vec::new();
+    for header in parsed.headers() {
+        if !header.name().eq_ignore_ascii_case(name) {
+            continue;
+        }
+        if let mail_parser::HeaderValue::Address(addresses) = header.value() {
+            for entry in addresses.iter() {
+                let Some(address) = entry.address() else {
+                    bail!(
+                        "{name}: {:?} has no address",
+                        entry.name().unwrap_or_default()
+                    );
+                };
+                found.push(address);
+            }
+        }
+    }
+    Ok(found.join(", "))
+}
+
 /// Parse an existing RFC 5322 draft, hand it to a fresh Composer, attach the
 /// requested files, and re-emit. Lets `inbx send --attach` work without the
 /// caller knowing how to assemble multipart/mixed by hand.
@@ -1375,36 +1398,9 @@ fn rebuild_with_attachments(
     if let Some(s) = parsed.subject() {
         composer.set_subject(s);
     }
-    if let Some(g) = parsed.to() {
-        let s = g
-            .iter()
-            .filter_map(|a| a.address().map(|s| s.to_string()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        if !s.is_empty() {
-            composer.set_to(&s);
-        }
-    }
-    if let Some(g) = parsed.cc() {
-        let s = g
-            .iter()
-            .filter_map(|a| a.address().map(|s| s.to_string()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        if !s.is_empty() {
-            composer.set_cc(&s);
-        }
-    }
-    if let Some(g) = parsed.bcc() {
-        let s = g
-            .iter()
-            .filter_map(|a| a.address().map(|s| s.to_string()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        if !s.is_empty() {
-            composer.set_bcc(&s);
-        }
-    }
+    composer.set_to(&every_address(&parsed, "To")?);
+    composer.set_cc(&every_address(&parsed, "Cc")?);
+    composer.set_bcc(&every_address(&parsed, "Bcc")?);
     if let Some(b) = parsed.body_text(0) {
         composer.body.set_content(&b);
     }
@@ -3526,7 +3522,7 @@ async fn cmd_pgp_encrypt(
     }
 
     let plaintext = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-    let ciphertext = src.encrypt_to(&recipients, &plaintext).await?;
+    let ciphertext = src.encrypt_to(&recipients, &[], &plaintext).await?;
 
     let out = out_path.unwrap_or_else(|| {
         let mut p = path.clone();
@@ -3571,8 +3567,8 @@ async fn cmd_pgp_lookup_wkd(
     match inbx_pgp::wkd::lookup_with_client(&client, &email).await {
         Ok(Some(key)) => {
             // Resolve output path: explicit --out, or <managed_dir>/<fpr>.pub.asc
-            // (matches keygen's filename convention so the encrypt path's
-            // "load all *.pub.asc" picks it up consistently).
+            // (keygen's naming; a recipient's key is picked from the `*.pub.asc`
+            // files by the address in its user ID).
             let out_path = match out {
                 Some(p) => p,
                 None => {
@@ -4268,6 +4264,11 @@ async fn cmd_send(
         }
     };
     if let Err(e) = send_result {
+        // The outbox drains over SMTP: what that refuses as it stands would sit
+        // there for ever.
+        if inbx_net::check_message(&raw).is_err() {
+            return Err(e);
+        }
         tracing::warn!(%e, "send failed; queueing in outbox");
         let store = inbx_store::Store::open(&acct.name).await?;
         let id = store.outbox_enqueue(&raw).await?;
@@ -4442,6 +4443,55 @@ fn format_unix_relative(ts: i64) -> String {
 mod cli_tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    fn sender() -> Account {
+        Account {
+            name: "test".into(),
+            email: "me@example.com".into(),
+            imap_host: "imap.example.com".into(),
+            imap_port: 993,
+            imap_security: Default::default(),
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            smtp_security: Default::default(),
+            username: "me@example.com".into(),
+            auth: Default::default(),
+            transport: Default::default(),
+            pgp: None,
+            proxy: None,
+            carddav: None,
+        }
+    }
+
+    #[test]
+    fn attaching_keeps_every_recipient_header() {
+        let raw = b"From: me@example.com\r\n\
+                    To: a@example.com\r\n\
+                    To: b@example.com\r\n\
+                    Cc: c@example.com\r\n\
+                    Cc: d@example.com\r\n\
+                    Bcc: e@example.com\r\n\
+                    Bcc: f@example.com\r\n\
+                    Subject: s\r\n\
+                    \r\n\
+                    body\r\n";
+        let out = rebuild_with_attachments(&sender(), raw, &[]).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        for name in ["a", "b", "c", "d", "e", "f"] {
+            assert!(out.contains(&format!("{name}@example.com")), "{out}");
+        }
+    }
+
+    #[test]
+    fn attaching_refuses_a_recipient_without_an_address() {
+        let raw = b"From: me@example.com\r\n\
+                    To: a@example.com, carol\r\n\
+                    Subject: s\r\n\
+                    \r\n\
+                    body\r\n";
+        let why = rebuild_with_attachments(&sender(), raw, &[]).unwrap_err();
+        assert!(why.to_string().contains("carol"), "{why}");
+    }
 
     #[test]
     fn graph_delta_link_waits_for_successful_processing() {

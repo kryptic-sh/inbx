@@ -188,17 +188,6 @@ Found by reading the code on 2026-12-23 at `aba39e0`, for the
 alone; the rest were not reproduced. None has a test. The owner approved fixing
 the PGP ones first; the plan's gate gives the order.
 
-- **TUI encryption picks the wrong recipients.** `prepare_composer_mime`
-  encrypts to every `*.pub.asc` in its key directory, not to the message's
-  recipients.
-- **PGP mail from the TUI reaches only the last To and Cc, and no Bcc.**
-  `write_outer_headers` writes one `To:` or `Cc:` header per address and no
-  `Bcc:`; `envelope_from_raw` reads the last header of each name.
-- **Bcc is written into the message.** `Composer::to_mime` adds the header. In
-  plain mail, whether recipients see it depends on the server; inside PGP mail
-  it is in the signed or encrypted part, which no server can strip. The fix
-  keeps Bcc in the stored message, leaves it out of the PGP inner part, and has
-  `send_message` strip it just before SMTP.
 - **Drafts of encrypted mail are uploaded in plain text.** `save_draft` calls
   `to_mime`.
 - **The inbx-managed secret key is written unencrypted.** `inbx_managed::keygen`
@@ -233,13 +222,16 @@ Found the same way, on the same tree. Not reproduced.
   subject, recipient addresses and text, so `In-Reply-To`, `References` and
   display names are dropped.
 - **`pgp keygen` and the key lookup use different directories.** With
-  `pgp.managed_dir` unset, keygen writes to `<data>/<account>/pgp`
-  (`managed_dir_for`) but `key_source_for` reads `~/.local/share/inbx/pgp`, so
-  `pgp list`, sign and decrypt do not find the new key. Fix it last of the PGP
-  fixes: before the recipient fix it would make the TUI encrypt to your own key
-  only and report "sent".
-- **PGP mail is dated 1970 and has no `Message-ID`** (`outer_headers` passes
-  `None` for both).
+  `pgp.managed_dir` unset, keygen and `pgp lookup-wkd` write to
+  `<data>/<account>/pgp` (`managed_dir_for`), but `key_source_for` and the TUI's
+  recipient lookup read `~/.local/share/inbx/pgp`, so `pgp list`, sign and
+  decrypt do not find the new key and an encrypted send does not find the
+  looked-up one.
+- **Graph and JMAP sends pass a recipient without an address to the server**
+  (`inbx send` on such an account, `inbx graph send`, `inbx jmap send`). SMTP
+  refuses it by name. `check_message` cannot run before these sends as it is: it
+  also refuses mail with no `From`, which such a server may fill in. What the
+  servers do with such an entry was not tried.
 - **Some sent mail leaves no Sent copy.** The TUI does not append to Sent on
   IMAP, and `JmapClient::send_mime` destroys its copy after submission
   (`onSuccessDestroyEmail`).
@@ -270,8 +262,8 @@ Found the same way, on the same tree. Not reproduced.
   sent and 0 failed when `outbox_list` fails.
 - **`mailto:` unsubscribe turns `+` into a space** (`url_decode`), which changes
   plus addresses.
-- **A comma in a quoted display name splits the address** (`parse_addresses` in
-  `inbx-composer`).
+- **Reply-all reads only the last To and Cc header** (`Composer::new_reply`),
+  and leaves out an entry it cannot read. The composer shows what it kept.
 - **Saving an attachment overwrites** a file of the same name in the download
   directory (`save_attachment`).
 - **Flags silently ignored:** `inbx graph fetch --limit`, `inbx export --uid`

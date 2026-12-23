@@ -7,7 +7,7 @@ mod unix_smoke {
     use std::io::Write;
 
     use inbx_pgp::{
-        KeySource,
+        ArmoredKey, KeySource,
         gnupg::{GnuPgSource, which_gpg},
     };
 
@@ -92,5 +92,81 @@ Expire-Date: 0
             .await
             .expect("verify_detached");
         assert!(result.valid, "signature should verify as valid");
+    }
+
+    /// A gpg home holding a new signing and encryption key per address.
+    fn home_with_keys(emails: &[&str]) -> tempfile::TempDir {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        for email in emails {
+            let spec = format!(
+                "%no-protection\nKey-Type: eddsa\nKey-Curve: ed25519\nKey-Usage: sign\n\
+                 Subkey-Type: ecdh\nSubkey-Curve: cv25519\nSubkey-Usage: encrypt\n\
+                 Name-Real: Test\nName-Email: {email}\nExpire-Date: 0\n%commit\n"
+            );
+            gpg(tmp.path(), &["--generate-key"], spec.as_bytes());
+        }
+        tmp
+    }
+
+    /// Run gpg on `homedir`, feed it `stdin` and return what it printed.
+    fn gpg(homedir: &std::path::Path, args: &[&str], stdin: &[u8]) -> Vec<u8> {
+        let mut child = std::process::Command::new(which_gpg().unwrap())
+            .arg("--homedir")
+            .arg(homedir)
+            .args(["--batch", "--yes"])
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn gpg");
+        child.stdin.take().unwrap().write_all(stdin).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "gpg {args:?}: {}", output.status);
+        output.stdout
+    }
+
+    /// The armored public keys of `emails`, as one block.
+    fn public_keys(homedir: &std::path::Path, emails: &[&str]) -> ArmoredKey {
+        let mut args = vec!["--armor", "--export"];
+        args.extend_from_slice(emails);
+        ArmoredKey(String::from_utf8(gpg(homedir, &args, b"")).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_hidden_recipient_is_not_named() {
+        if !gpg_available() {
+            println!("gpg not found on PATH — skipped");
+            return;
+        }
+        let home = home_with_keys(&["a@test.inbx", "b@test.inbx"]);
+        let ciphertext = GnuPgSource::new()
+            .encrypt_to(
+                &[public_keys(home.path(), &["a@test.inbx"])],
+                &[public_keys(home.path(), &["b@test.inbx"])],
+                b"secret",
+            )
+            .await
+            .expect("encrypt_to");
+
+        let packets = gpg(
+            home.path(),
+            &["--list-only", "--list-packets"],
+            &ciphertext.0,
+        );
+        let packets = String::from_utf8_lossy(&packets);
+        assert_eq!(
+            packets.matches(":pubkey enc packet:").count(),
+            2,
+            "{packets}"
+        );
+        assert_eq!(
+            packets.matches("keyid 0000000000000000").count(),
+            1,
+            "{packets}"
+        );
     }
 }

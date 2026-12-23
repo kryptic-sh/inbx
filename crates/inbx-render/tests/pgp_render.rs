@@ -96,7 +96,7 @@ async fn render_encrypted_message_decrypts() {
     let pub_key = src.export_public(&key_id).await.unwrap();
 
     let inner = b"From: alice@example.com\r\nSubject: secret\r\n\r\nSecret decrypted body here\r\n";
-    let enc_msg = encrypt_pgp_mime(&src, None, &[pub_key], inner, &test_headers())
+    let enc_msg = encrypt_pgp_mime(&src, None, &[pub_key], &[], inner, &test_headers())
         .await
         .unwrap();
 

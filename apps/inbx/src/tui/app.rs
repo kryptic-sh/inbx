@@ -1009,8 +1009,10 @@ impl App {
 
         // Build MIME bytes (possibly with PGP) synchronously / with local I/O.
         // PGP key lookup reads from disk — no network, always fast.
-        let raw = match prepare_composer_mime(&self.account, &composer).await {
-            Ok(b) => b,
+        let contacts = self.contacts_store().await;
+        let contacts = contacts.as_deref().map(|s| s as &dyn PubkeyLookup);
+        let (raw, notice) = match prepare_composer_mime(&self.account, &composer, contacts).await {
+            Ok(prepared) => prepared,
             Err(e) => {
                 // Put the composer back so the user can fix and retry.
                 self.composer = Some(composer);
@@ -1024,6 +1026,9 @@ impl App {
             // handle it gracefully by queueing directly in the outbox.
             let id = self.store.outbox_enqueue(&raw).await?;
             self.status = format!("busy — queued in outbox (id={id})");
+            if let Some(notice) = notice {
+                self.status = format!("{}; {notice}", self.status);
+            }
             return Ok(());
         }
         self.status = "sending…".into();
@@ -1032,7 +1037,7 @@ impl App {
         let tx = self.task_tx.0.clone();
         tokio::spawn(async move {
             let result = do_smtp_send(account, store, raw).await;
-            let _ = tx.send(super::tasks::TaskResult::ComposerSent { result });
+            let _ = tx.send(super::tasks::TaskResult::ComposerSent { result, notice });
         });
         Ok(())
     }
@@ -2427,16 +2432,26 @@ async fn do_oauth_login(
 async fn prepare_composer_mime(
     account: &inbx_config::Account,
     composer: &inbx_composer::Composer,
-) -> std::result::Result<Vec<u8>, String> {
-    if composer.pgp.sign || composer.pgp.encrypt {
-        let keys = super::pgp::keys_for(account, composer).await?;
-        composer
-            .to_mime_with_pgp(Some(&*keys.source), Some(&keys.signer), &keys.recipients)
+    contacts: Option<&dyn PubkeyLookup>,
+) -> std::result::Result<(Vec<u8>, Option<&'static str>), String> {
+    let (raw, notice) = if composer.pgp.sign || composer.pgp.encrypt {
+        let keys = super::pgp::keys_for(account, composer, contacts).await?;
+        let raw = composer
+            .to_mime_with_pgp(
+                Some(&*keys.source),
+                Some(&keys.signer),
+                &keys.recipients,
+                &keys.hidden,
+            )
             .await
-            .map_err(|e| format!("pgp send failed: {e}"))
+            .map_err(|e| format!("pgp send failed: {e}"))?;
+        (raw, keys.notice)
     } else {
-        composer.to_mime().map_err(|e| e.to_string())
-    }
+        (composer.to_mime().map_err(|e| e.to_string())?, None)
+    };
+    // While the composer is still there to be corrected.
+    inbx_net::check_message(&raw).map_err(|e| e.to_string())?;
+    Ok((raw, notice))
 }
 
 /// SMTP send off the event-loop thread.
@@ -2847,6 +2862,32 @@ impl Drop for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_address_that_cannot_be_sent_to_is_refused_while_composing() {
+        let account = Account {
+            name: "test".into(),
+            email: "me@example.com".into(),
+            imap_host: "imap.example.com".into(),
+            imap_port: 993,
+            imap_security: Default::default(),
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            smtp_security: Default::default(),
+            username: "me@example.com".into(),
+            auth: Default::default(),
+            transport: Default::default(),
+            pgp: None,
+            proxy: None,
+            carddav: None,
+        };
+        let mut composer = Composer::new_blank(Identity::from_account(&account));
+        composer.set_to("bob@example.com, carol");
+        let why = prepare_composer_mime(&account, &composer, None)
+            .await
+            .unwrap_err();
+        assert!(why.contains("carol"), "{why}");
+    }
 
     #[test]
     fn ipc_disconnect_clears_daemon_state_and_avoids_duplicate_fallback() {

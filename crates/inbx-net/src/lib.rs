@@ -22,4 +22,4 @@ pub use jmap::jmap_id_to_uid;
 pub use mdn::{Disposition as MdnDisposition, MdnContext, build_mdn};
 pub use oauth::{Error as OAuthError, TokenSet, login as oauth_login, refresh as oauth_refresh};
 pub use provider::{Error as ProviderError, ImapProvider, MailProvider, connect_provider};
-pub use smtp::{Error as SmtpError, send_message};
+pub use smtp::{Error as SmtpError, check_message, send_message};

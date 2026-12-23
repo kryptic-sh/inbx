@@ -6,15 +6,19 @@ use std::process::{Command, Output};
 /// Runs `inbx` with its home and XDG directories inside `home`, so what it
 /// creates shows up there. Windows resolves its directories without them.
 fn inbx(home: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_inbx"))
+    command(home, args).output().unwrap()
+}
+
+fn command(home: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inbx"));
+    command
         .args(args)
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CACHE_HOME", home.join("cache"))
-        .current_dir(home)
-        .output()
-        .unwrap()
+        .current_dir(home);
+    command
 }
 
 fn stdout_of(out: Output) -> String {
@@ -80,4 +84,47 @@ fn doc_flags_refuse_a_subcommand() {
         stderr.contains("cannot be used with a subcommand"),
         "got {stderr:?}"
     );
+}
+
+/// Only where the XDG variables keep the run inside the temporary home.
+#[cfg(unix)]
+#[test]
+fn send_refuses_a_bad_address_instead_of_queueing_it() {
+    use std::io::Write as _;
+    use std::process::Stdio;
+
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join("config/inbx");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("config.toml"),
+        r#"[[accounts]]
+name = "test"
+email = "me@example.com"
+imap_host = "imap.invalid"
+smtp_host = "smtp.invalid"
+username = "me@example.com"
+"#,
+    )
+    .unwrap();
+
+    let mut child = command(home.path(), &["send"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"From: me@example.com\r\nTo: bob@example.com, carol\r\n\r\nbody\r\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "stdout: {stdout}");
+    assert!(stderr.contains("carol"), "{stderr}");
+    assert!(!stdout.contains("queued"), "{stdout}");
 }

@@ -291,19 +291,14 @@ In this order:
    and `pgp_seen_unix` is NULL, a marker behind one named function, and only a
    confirmed key is used. Harvesting never touches a confirmed row and never
    replaces a stored key.
-2. (b) The TUI's recipients, with the To, Cc and Bcc fixes.
-   - Recipient keys come from contact keys the user has confirmed, and from
-     `*.pub.asc` files in either key directory (`lookup-wkd` output included)
-     whose user ID names the address. A To, Cc or Bcc address with no key stops
-     the send.
-   - Bcc stays in `to_mime` and in the stored outer message,
-     `write_outer_headers` included: Graph, JMAP, `inbx send --attach` and
-     drafts need it there. The PGP inner part is built without it.
-     `send_message` reads every To, Cc and Bcc header, then strips Bcc just
-     before SMTP. No store migration.
-   - PGP mail gets a real `Date` and a `Message-ID`.
-   - A draft with encrypt on is refused. Encrypting it to your own key comes
-     here or later.
+2. (b) The TUI's recipients, with the To, Cc and Bcc fixes. Done, except for
+   drafts. Recipient keys are the confirmed contact keys and the `*.pub.asc`
+   files in the key directory whose user ID names the address; if both have a
+   key and they differ, nothing is sent. Bcc stays in the stored outer message
+   and `send_message` strips it just before SMTP, so whatever sends a composed
+   message over SMTP goes through it.
+   - Still to do: a draft with encrypt on is refused. Encrypting it to your own
+     key comes here or later.
 3. (c) The GnuPG key import.
 4. (d) The unencrypted secret keys, in both key directories
    (`<data>/<account>/pgp` and `~/.local/share/inbx/pgp`): encrypt them in place
@@ -314,10 +309,11 @@ In this order:
 5. (e) The key directory, last, covering both. `pgp.managed_dir` wins when set,
    else `<data>/<account>/pgp`. A secret key in `~/.local/share/inbx/pgp` moves
    to the account its user ID names; one that names none stays, with a warning.
-   Public keys left there are still read for recipients. Nothing is deleted, and
-   where both directories hold a fingerprint the account's copy wins. The
-   `/tmp/inbx-pgp` fallback goes. Before (b), this fix would make the TUI
-   encrypt to your own key only and report "sent"; today that send fails.
+   Public keys in either directory, `lookup-wkd` output included, are read for
+   recipients. Nothing is deleted, and where both directories hold a fingerprint
+   the account's copy wins. The `/tmp/inbx-pgp` fallback goes. Before (b), this
+   fix would make the TUI encrypt to your own key only and report "sent"; today
+   that send fails.
 
 Then a release. Then the refactor.
 

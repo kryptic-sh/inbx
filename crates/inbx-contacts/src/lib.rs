@@ -316,7 +316,7 @@ impl ContactsStore {
             return Ok(false);
         };
         source
-            .encrypt_to(&[inbx_pgp::ArmoredKey(armored.clone())], b"test")
+            .encrypt_to(&[inbx_pgp::ArmoredKey(armored.clone())], &[], b"test")
             .await
             .map_err(Error::UnusableKey)?;
         // Only the copy that was tested: a harvest may have replaced it since.
@@ -462,6 +462,7 @@ mod tests {
         async fn encrypt_to(
             &self,
             keys: &[inbx_pgp::ArmoredKey],
+            _hidden: &[inbx_pgp::ArmoredKey],
             _plaintext: &[u8],
         ) -> inbx_pgp::Result<inbx_pgp::Ciphertext> {
             if keys.iter().any(|key| key.0 == "no-subkey") {
@@ -515,13 +516,25 @@ mod tests {
         );
         assert!(lookup.lookup("new@example.com").await.unwrap().is_none());
 
+        let recipients = inbx_pgp::RecipientKeys {
+            dir: "no-such-directory".into(),
+            fallback: Some(&store),
+        };
+        assert!(
+            recipients
+                .lookup("new@example.com")
+                .await
+                .unwrap()
+                .is_none()
+        );
+
         assert!(
             store
                 .confirm_key("New@example.com", "DEAD BEEF", &Encrypter)
                 .await
                 .unwrap()
         );
-        let key = lookup.lookup("new@example.com").await.unwrap().unwrap();
+        let key = recipients.lookup("new@example.com").await.unwrap().unwrap();
         assert_eq!(key.0, "armored-key");
     }
 

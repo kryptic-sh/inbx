@@ -469,6 +469,23 @@ impl Composer {
         Ok(())
     }
 
+    /// The addresses this message goes to, each once: those every recipient
+    /// sees (To and Cc), and those only in Bcc.
+    pub fn recipients(&self) -> (Vec<String>, Vec<String>) {
+        let mut seen = std::collections::HashSet::new();
+        let mut unseen = |field: String| -> Vec<String> {
+            parse_addresses(&field)
+                .into_iter()
+                .map(|(_, address)| address)
+                .filter(|address| seen.insert(address.to_ascii_lowercase()))
+                .collect()
+        };
+        let mut visible = unseen(self.to());
+        visible.extend(unseen(self.cc()));
+        let blind = unseen(self.bcc());
+        (visible, blind)
+    }
+
     /// Emit a lenient draft scaffold suitable for user editing.
     /// Unlike [`Composer::to_mime`], empty To is allowed and the output is
     /// plain RFC 5322-shaped text rather than fully canonical MIME.
@@ -510,8 +527,13 @@ impl Composer {
     }
 
     /// Assemble an RFC 5322 wire form via mail-builder. Returns the raw
-    /// bytes the SMTP/Graph/JMAP send paths can dispatch as-is.
+    /// bytes the SMTP/Graph/JMAP send paths can dispatch as-is: they read the
+    /// recipients from the headers, `Bcc:` included, and SMTP removes that one.
     pub fn to_mime(&self) -> Result<Vec<u8>> {
+        self.mime(true)
+    }
+
+    fn mime(&self, with_bcc: bool) -> Result<Vec<u8>> {
         let to = parse_addresses(&self.to());
         if to.is_empty() {
             return Err(Error::Missing("To"));
@@ -530,7 +552,7 @@ impl Composer {
             builder = builder.cc(cc);
         }
         let bcc = parse_addresses(&self.bcc());
-        if !bcc.is_empty() {
+        if with_bcc && !bcc.is_empty() {
             builder = builder.bcc(bcc);
         }
         if let Some(mid) = self.in_reply_to.as_deref() {
@@ -570,8 +592,8 @@ impl Composer {
     }
 
     /// Like [`to_mime`] but applies the PGP envelope when `pgp.sign` or
-    /// `pgp.encrypt` is set.  Recipient public keys come from the caller —
-    /// slice 3 does not own a contact-keystore yet.
+    /// `pgp.encrypt` is set.  Recipient public keys come from the caller:
+    /// `recipient_pubkeys` for To and Cc, `hidden_pubkeys` for Bcc.
     ///
     /// Returns `Err(Error::Missing)` when a flag is set but the required
     /// `source` or `signer_key` is absent.
@@ -580,6 +602,7 @@ impl Composer {
         source: Option<&dyn inbx_pgp::KeySource>,
         signer_key: Option<&inbx_pgp::KeyId>,
         recipient_pubkeys: &[inbx_pgp::ArmoredKey],
+        hidden_pubkeys: &[inbx_pgp::ArmoredKey],
     ) -> Result<Vec<u8>> {
         if !self.pgp.sign && !self.pgp.encrypt {
             return self.to_mime();
@@ -589,11 +612,12 @@ impl Composer {
             "pgp key source required when sign/encrypt is set",
         ))?;
 
-        // Build inner RFC 5322 bytes from the sync path.
-        let inner = self.to_mime()?;
+        // Everyone who gets the message can read the signed or encrypted part,
+        // so it is built without Bcc.
+        let inner = self.mime(false)?;
 
         // Build outer headers for sign_pgp_mime / encrypt_pgp_mime.
-        let outer_headers = self.outer_headers();
+        let outer_headers = self.outer_headers(&inner)?;
 
         if self.pgp.encrypt {
             let signer = if self.pgp.sign {
@@ -605,6 +629,7 @@ impl Composer {
                 src,
                 signer,
                 recipient_pubkeys,
+                hidden_pubkeys,
                 &inner,
                 &outer_headers,
             )
@@ -622,44 +647,18 @@ impl Composer {
         }
     }
 
-    /// Build [`inbx_pgp::mime::OuterHeaders`] from this composer's current state.
-    fn outer_headers(&self) -> inbx_pgp::mime::OuterHeaders {
+    /// Build [`inbx_pgp::mime::OuterHeaders`] from this composer's current
+    /// state, dated and identified as `inner` is.
+    fn outer_headers(&self, inner: &[u8]) -> Result<inbx_pgp::mime::OuterHeaders> {
+        let generated = MessageParser::default().parse(inner).ok_or(Error::Parse)?;
         let from_name = self.identity.name.clone().unwrap_or_default();
-        let from = if from_name.is_empty() {
-            self.identity.email.clone()
-        } else {
-            format!("{from_name} <{}>", self.identity.email)
+        let from = mailbox((from_name, self.identity.email.clone()));
+        let mailboxes = |list: String| -> Vec<String> {
+            parse_addresses(&list).into_iter().map(mailbox).collect()
         };
-        let to = parse_addresses(&self.to())
-            .into_iter()
-            .map(|(name, addr)| {
-                if name.is_empty() {
-                    addr
-                } else {
-                    format!("{name} <{addr}>")
-                }
-            })
-            .collect();
-        let cc = parse_addresses(&self.cc())
-            .into_iter()
-            .map(|(name, addr)| {
-                if name.is_empty() {
-                    addr
-                } else {
-                    format!("{name} <{addr}>")
-                }
-            })
-            .collect();
-        let bcc = parse_addresses(&self.bcc())
-            .into_iter()
-            .map(|(name, addr)| {
-                if name.is_empty() {
-                    addr
-                } else {
-                    format!("{name} <{addr}>")
-                }
-            })
-            .collect();
+        let to = mailboxes(self.to());
+        let cc = mailboxes(self.cc());
+        let bcc = mailboxes(self.bcc());
         let prefer_encrypt_mutual = self.prefer_encrypt_mutual;
         let autocrypt = self.autocrypt_pubkey.as_ref().and_then(|(addr, armored)| {
             inbx_pgp::mime::autocrypt_header_value(addr, &armored.0, prefer_encrypt_mutual)
@@ -669,18 +668,18 @@ impl Composer {
                 })
                 .ok()
         });
-        inbx_pgp::mime::OuterHeaders {
+        Ok(inbx_pgp::mime::OuterHeaders {
             from,
             to,
             cc,
             bcc,
             subject: self.subject(),
-            message_id: None,
-            in_reply_to: self.in_reply_to.clone(),
-            references: self.references.clone(),
-            date: None,
+            message_id: generated.message_id().map(|id| format!("<{id}>")),
+            in_reply_to: self.in_reply_to.as_ref().map(|id| format!("<{id}>")),
+            references: self.references.iter().map(|id| format!("<{id}>")).collect(),
+            date: generated.date().map(|date| date.to_rfc822()),
             autocrypt,
-        }
+        })
     }
 }
 
@@ -811,8 +810,49 @@ async fn maybe_enable_autocrypt(
     composer.pgp.sign = true;
 }
 
+/// `list` split at the commas outside quoted strings.
+fn split_mailboxes(list: &str) -> Vec<String> {
+    let mut pieces = vec![String::new()];
+    let (mut quoted, mut escaped) = (false, false);
+    for c in list.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                pieces.push(String::new());
+                continue;
+            }
+            _ => {}
+        }
+        if let Some(piece) = pieces.last_mut() {
+            piece.push(c);
+        }
+    }
+    if quoted {
+        // A quote left open quotes nothing. Dropped, what is left of a broken
+        // name fails as an address instead of swallowing the rest of the list.
+        return list.replace('"', "").split(',').map(String::from).collect();
+    }
+    pieces
+}
+
+/// A mailbox as a header writes it, the name quoted when it holds a character
+/// that would otherwise end it.
+fn mailbox((name, addr): (String, String)) -> String {
+    if name.is_empty() {
+        addr
+    } else if name.contains(|c: char| "()<>[]:;@,.\\\"".contains(c)) {
+        let name = name.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{name}\" <{addr}>")
+    } else {
+        format!("{name} <{addr}>")
+    }
+}
+
 fn parse_addresses(s: &str) -> Vec<(String, String)> {
-    s.split(',')
+    split_mailboxes(s)
+        .iter()
         .map(|piece| piece.trim())
         .filter(|piece| !piece.is_empty())
         .map(|piece| {
@@ -1073,7 +1113,7 @@ mod tests {
         // pgp flags both false — should behave identically to to_mime()
         // (Message-ID differs per call, so compare subject/body only)
         let plain = c.to_mime().unwrap();
-        let via_pgp = c.to_mime_with_pgp(None, None, &[]).await.unwrap();
+        let via_pgp = c.to_mime_with_pgp(None, None, &[], &[]).await.unwrap();
         let p1 = MessageParser::default().parse(&plain).expect("parse plain");
         let p2 = MessageParser::default()
             .parse(&via_pgp)
@@ -1111,7 +1151,7 @@ mod tests {
         };
 
         let outer = c
-            .to_mime_with_pgp(Some(&src), Some(&key_id), &[])
+            .to_mime_with_pgp(Some(&src), Some(&key_id), &[], &[])
             .await
             .unwrap();
 
@@ -1167,11 +1207,87 @@ mod tests {
             sign: true,
             encrypt: false,
         };
-        let err = c.to_mime_with_pgp(None, None, &[]).await.unwrap_err();
+        let err = c.to_mime_with_pgp(None, None, &[], &[]).await.unwrap_err();
         assert!(
             matches!(err, Error::Missing(_)),
             "must error Missing when source is None but sign=true"
         );
+    }
+
+    #[tokio::test]
+    async fn encrypted_mail_reaches_bcc_without_naming_it() {
+        use inbx_pgp::KeySource;
+        use inbx_pgp::inbx_managed::{InbxManagedSource, keygen};
+        use mail_parser::MessageParser;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let src = InbxManagedSource::new(dir.clone());
+        let mut keys = Vec::new();
+        for email in ["alice@example.com", "bob@example.com", "blind@example.com"] {
+            let (key_id, _) = keygen(&dir, "Test", email, "").await.unwrap();
+            let public = src.export_public(&key_id).await.unwrap();
+            keys.push((key_id, public));
+        }
+
+        let mut c = Composer::new_blank(id());
+        c.set_subject("Secret");
+        c.set_to("bob@example.com, carol@example.com");
+        c.set_bcc("Blind <blind@example.com>");
+        c.in_reply_to = Some("orig@example.com".into());
+        c.body.set_content("secret body");
+
+        for encrypt in [false, true] {
+            c.pgp = PgpFlags {
+                sign: true,
+                encrypt,
+            };
+            let outer = c
+                .to_mime_with_pgp(
+                    Some(&src),
+                    Some(&keys[0].0),
+                    &[keys[1].1.clone()],
+                    &[keys[2].1.clone()],
+                )
+                .await
+                .unwrap();
+            let text = String::from_utf8(outer.clone()).unwrap();
+            let parsed = MessageParser::default().parse(&outer).unwrap();
+
+            // One header per field, so a reader sees every address.
+            assert_eq!(parsed.to().unwrap().iter().count(), 2);
+            assert_eq!(
+                text.matches("\r\nTo: ").count(),
+                if encrypt { 1 } else { 2 }
+            );
+            assert!(parsed.date().unwrap().year >= 2026, "{text}");
+            assert!(parsed.message_id().is_some());
+            assert!(text.contains("In-Reply-To: <orig@example.com>\r\n"));
+            // The outer header is what names the recipient to the sender.
+            assert_eq!(
+                parsed.bcc().unwrap().first().unwrap().address(),
+                Some("blind@example.com")
+            );
+            assert_eq!(text.matches("blind@example.com").count(), 1, "{text}");
+
+            if encrypt {
+                use mail_parser::MimeHeaders;
+                let ciphertext = parsed
+                    .parts
+                    .iter()
+                    .find(|part| part.attachment_name() == Some("encrypted.gpg"))
+                    .unwrap()
+                    .contents()
+                    .to_vec();
+                let (plain, _) = src
+                    .decrypt(&inbx_pgp::Ciphertext(ciphertext))
+                    .await
+                    .unwrap();
+                let plain = String::from_utf8(plain.0).unwrap();
+                assert!(plain.contains("secret body"), "{plain}");
+                assert!(!plain.contains("blind@example.com"), "{plain}");
+            }
+        }
     }
 
     // ── Auto-encrypt heuristic tests ──────────────────────────────────────────
@@ -1231,5 +1347,24 @@ mod tests {
             .unwrap();
         assert!(!c.pgp.encrypt, "encrypt should stay off when no lookup");
         assert!(!c.pgp.sign, "sign should stay off when no lookup");
+    }
+
+    #[test]
+    fn a_comma_inside_a_quoted_name_does_not_split_it() {
+        let mut c = Composer::new_blank(id());
+        c.set_to("\"Doe, John\" <john@example.com>, amy@example.com");
+        assert_eq!(c.recipients().0, ["john@example.com", "amy@example.com"]);
+        let inner = c.to_mime().unwrap();
+        assert_eq!(
+            c.outer_headers(&inner).unwrap().to,
+            ["\"Doe, John\" <john@example.com>", "amy@example.com"]
+        );
+    }
+
+    #[test]
+    fn a_quote_left_open_does_not_swallow_the_list() {
+        let pieces = split_mailboxes("\"Doe, John <john@example.com>, amy@example.com");
+        assert_eq!(pieces.len(), 3);
+        assert!(pieces.iter().all(|piece| !piece.contains('"')));
     }
 }

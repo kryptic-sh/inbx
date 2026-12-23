@@ -12,6 +12,9 @@ pub struct OuterHeaders {
     pub from: String,
     pub to: Vec<String>,
     pub cc: Vec<String>,
+    /// Written as a `Bcc:` header: the sender reads it for the envelope and
+    /// removes it, as `inbx_net::send_message` does. It never goes inside the
+    /// signed or encrypted part.
     pub bcc: Vec<String>,
     pub subject: String,
     pub message_id: Option<String>,
@@ -80,6 +83,7 @@ pub async fn encrypt_pgp_mime(
     source: &dyn KeySource,
     signer: Option<&KeyId>,
     recipients: &[ArmoredKey],
+    hidden_recipients: &[ArmoredKey],
     inner_rfc5322: &[u8],
     outer_headers: &OuterHeaders,
 ) -> Result<Vec<u8>> {
@@ -91,7 +95,8 @@ pub async fn encrypt_pgp_mime(
             from: outer_headers.from.clone(),
             to: outer_headers.to.clone(),
             cc: outer_headers.cc.clone(),
-            bcc: outer_headers.bcc.clone(),
+            // Every recipient can read this part.
+            bcc: Vec::new(),
             subject: outer_headers.subject.clone(),
             message_id: None,
             in_reply_to: None,
@@ -104,7 +109,9 @@ pub async fn encrypt_pgp_mime(
         normalize_crlf(inner_rfc5322)
     };
 
-    let ciphertext = source.encrypt_to(recipients, &inner_bytes).await?;
+    let ciphertext = source
+        .encrypt_to(recipients, hidden_recipients, &inner_bytes)
+        .await?;
 
     // Base64-encode the binary ciphertext (76-char line-wrapped) so it survives
     // text-mode MIME transport. The render-side extractor base64-decodes it back.
@@ -183,13 +190,13 @@ fn write_outer_headers(buf: &mut Vec<u8>, h: &OuterHeaders) {
         .unwrap_or_else(|| "Thu, 01 Jan 1970 00:00:00 +0000".to_string());
     buf.extend_from_slice(format!("Date: {date}\r\n").as_bytes());
     buf.extend_from_slice(format!("From: {}\r\n", h.from).as_bytes());
-    for t in &h.to {
-        buf.extend_from_slice(format!("To: {t}\r\n").as_bytes());
+    // One header per field, since a reader takes only one of each.
+    for (name, addresses) in [("To", &h.to), ("Cc", &h.cc), ("Bcc", &h.bcc)] {
+        if !addresses.is_empty() {
+            let list = addresses.join(",\r\n ");
+            buf.extend_from_slice(format!("{name}: {list}\r\n").as_bytes());
+        }
     }
-    for c in &h.cc {
-        buf.extend_from_slice(format!("Cc: {c}\r\n").as_bytes());
-    }
-    // BCC intentionally omitted from wire message.
     buf.extend_from_slice(format!("Subject: {}\r\n", h.subject).as_bytes());
     if let Some(mid) = &h.message_id {
         buf.extend_from_slice(format!("Message-ID: {mid}\r\n").as_bytes());
@@ -198,7 +205,7 @@ fn write_outer_headers(buf: &mut Vec<u8>, h: &OuterHeaders) {
         buf.extend_from_slice(format!("In-Reply-To: {irt}\r\n").as_bytes());
     }
     if !h.references.is_empty() {
-        buf.extend_from_slice(format!("References: {}\r\n", h.references.join(" ")).as_bytes());
+        buf.extend_from_slice(format!("References: {}\r\n", h.references.join("\r\n ")).as_bytes());
     }
     if let Some(ac) = &h.autocrypt {
         buf.extend_from_slice(format!("Autocrypt: {ac}\r\n").as_bytes());

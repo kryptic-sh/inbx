@@ -204,6 +204,7 @@ impl KeySource for InbxManagedSource {
     async fn encrypt_to(
         &self,
         recipient_pubkeys: &[ArmoredKey],
+        hidden_pubkeys: &[ArmoredKey],
         plaintext: &[u8],
     ) -> Result<Ciphertext> {
         let mut rng = thread_rng();
@@ -213,29 +214,34 @@ impl KeySource for InbxManagedSource {
         let mut builder = MessageBuilder::from_bytes("", plaintext_owned)
             .seipd_v1(&mut rng, SymmetricKeyAlgorithm::AES256);
 
-        for armored in recipient_pubkeys {
+        let recipients = recipient_pubkeys.iter().map(|key| (key, false));
+        let hidden = hidden_pubkeys.iter().map(|key| (key, true));
+        for (armored, hide) in recipients.chain(hidden) {
             let (pubkey, _) = pgp::composed::SignedPublicKey::from_armor_single(BufReader::new(
                 armored.0.as_bytes(),
             ))
             .map_err(|e| Error::Rpgp(e.to_string()))?;
 
-            // Look for an encryption-capable subkey first; fall back to the primary key.
+            // Look for an encryption-capable subkey first; fall back to the
+            // primary key. Only a subkey the primary key signed counts: anyone
+            // can attach their own to a copy of someone's key.
             let enc_subkey = pubkey.public_subkeys.iter().find(|sk| {
                 sk.signatures.iter().any(|sig| {
                     let kf = sig.key_flags();
-                    kf.encrypt_comms() || kf.encrypt_storage()
+                    (kf.encrypt_comms() || kf.encrypt_storage())
+                        && sig
+                            .verify_subkey_binding(&pubkey.primary_key, &sk.key)
+                            .is_ok()
                 })
             });
 
-            if let Some(subkey) = enc_subkey {
-                builder
-                    .encrypt_to_key(&mut rng, &subkey.key)
-                    .map_err(|e| Error::Rpgp(e.to_string()))?;
-            } else {
-                builder
-                    .encrypt_to_key(&mut rng, &pubkey)
-                    .map_err(|e| Error::Rpgp(e.to_string()))?;
+            match (enc_subkey, hide) {
+                (Some(sk), false) => builder.encrypt_to_key(&mut rng, &sk.key),
+                (Some(sk), true) => builder.encrypt_to_key_anonymous(&mut rng, &sk.key),
+                (None, false) => builder.encrypt_to_key(&mut rng, &pubkey),
+                (None, true) => builder.encrypt_to_key_anonymous(&mut rng, &pubkey),
             }
+            .map_err(|e| Error::Rpgp(e.to_string()))?;
         }
 
         let ciphertext = builder

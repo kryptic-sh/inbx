@@ -82,6 +82,21 @@ pub fn which_gpg() -> Result<PathBuf> {
     which::which("gpg").map_err(|_| Error::GpgMissing)
 }
 
+/// The primary-key fingerprints `gpg --status-fd` reported as imported.
+fn imported_fingerprints(status: &[u8]) -> Vec<String> {
+    let mut fingerprints: Vec<String> = Vec::new();
+    for line in String::from_utf8_lossy(status).lines() {
+        // [GNUPG:] IMPORT_OK <reason> <fingerprint>
+        if let Some(rest) = line.strip_prefix("[GNUPG:] IMPORT_OK ")
+            && let Some(fpr) = rest.split_whitespace().nth(1)
+            && !fingerprints.iter().any(|seen| seen == fpr)
+        {
+            fingerprints.push(fpr.to_owned());
+        }
+    }
+    fingerprints
+}
+
 #[async_trait::async_trait]
 impl KeySource for GnuPgSource {
     async fn list_keys(&self) -> Result<Vec<(KeyId, String)>> {
@@ -243,6 +258,7 @@ impl KeySource for GnuPgSource {
     async fn encrypt_to(
         &self,
         recipient_pubkeys: &[ArmoredKey],
+        hidden_pubkeys: &[ArmoredKey],
         plaintext: &[u8],
     ) -> Result<Ciphertext> {
         let tmp = tempfile::tempdir()?;
@@ -256,50 +272,6 @@ impl KeySource for GnuPgSource {
 
         let gpg = which_gpg()?;
 
-        // Import all recipient pubkeys, collect fingerprints.
-        let mut recipient_fprs: Vec<String> = Vec::new();
-        for (i, key) in recipient_pubkeys.iter().enumerate() {
-            let pubkey_file = tmp_path.join(format!("recipient_{i}.asc"));
-            std::fs::write(&pubkey_file, key.0.as_bytes())?;
-
-            let out = std::process::Command::new(&gpg)
-                .args([
-                    "--homedir",
-                    &tmp_path.to_string_lossy(),
-                    "--batch",
-                    "--yes",
-                    "--import",
-                    &pubkey_file.to_string_lossy(),
-                ])
-                .output()?;
-
-            // Parse imported fingerprints from stderr/stdout (best effort).
-            let stderr_text = String::from_utf8_lossy(&out.stderr).into_owned();
-            // gpg outputs lines like: "gpg: key XXXX: public key "..." imported"
-            // We'll just trust that we import and then list.
-            let _ = stderr_text;
-        }
-
-        // List all keys in tmp homedir to get fingerprints.
-        let list_out = std::process::Command::new(&gpg)
-            .args([
-                "--homedir",
-                &tmp_path.to_string_lossy(),
-                "--batch",
-                "--yes",
-                "--list-keys",
-                "--with-colons",
-            ])
-            .output()?;
-
-        let list_text = String::from_utf8_lossy(&list_out.stdout).into_owned();
-        for line in list_text.lines() {
-            let fields: Vec<&str> = line.split(':').collect();
-            if fields.first().copied() == Some("fpr") && fields.len() > 9 {
-                recipient_fprs.push(fields[9].to_owned());
-            }
-        }
-
         // Trust all imported keys (gpg won't encrypt to untrusted keys without --trust-model).
         let mut encrypt_args = vec![
             "--homedir".to_owned(),
@@ -312,9 +284,30 @@ impl KeySource for GnuPgSource {
             "--encrypt".into(),
         ];
 
-        for fpr in &recipient_fprs {
-            encrypt_args.push("--recipient".into());
-            encrypt_args.push(fpr.clone());
+        // Import each recipient pubkey and name what it held.
+        let recipients = recipient_pubkeys.iter().map(|key| ("--recipient", key));
+        let hidden = hidden_pubkeys.iter().map(|key| ("--hidden-recipient", key));
+        for (i, (option, key)) in recipients.chain(hidden).enumerate() {
+            let pubkey_file = tmp_path.join(format!("recipient_{i}.asc"));
+            std::fs::write(&pubkey_file, key.0.as_bytes())?;
+
+            let out = std::process::Command::new(&gpg)
+                .args([
+                    "--homedir",
+                    &tmp_path.to_string_lossy(),
+                    "--batch",
+                    "--yes",
+                    "--status-fd",
+                    "1",
+                    "--import",
+                    &pubkey_file.to_string_lossy(),
+                ])
+                .output()?;
+
+            for fpr in imported_fingerprints(&out.stdout) {
+                encrypt_args.push(option.into());
+                encrypt_args.push(fpr);
+            }
         }
 
         let mut child = std::process::Command::new(&gpg)
