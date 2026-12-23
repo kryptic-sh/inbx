@@ -647,6 +647,29 @@ impl Composer {
         }
     }
 
+    /// The message as [`Composer::to_mime`] builds it, encrypted to `own` and
+    /// to no one else, for storing until it is sent. The `pgp` flags don't
+    /// matter, and nothing is signed. Subject and addresses, `Bcc` included,
+    /// stay readable in the outer headers.
+    pub async fn to_encrypted_draft(
+        &self,
+        source: &dyn inbx_pgp::KeySource,
+        own: &inbx_pgp::ArmoredKey,
+    ) -> Result<Vec<u8>> {
+        let inner = self.mime(false)?;
+        let outer_headers = self.outer_headers(&inner)?;
+        inbx_pgp::mime::encrypt_pgp_mime(
+            source,
+            None,
+            std::slice::from_ref(own),
+            &[],
+            &inner,
+            &outer_headers,
+        )
+        .await
+        .map_err(|e| Error::Pgp(e.to_string()))
+    }
+
     /// Build [`inbx_pgp::mime::OuterHeaders`] from this composer's current
     /// state, dated and identified as `inner` is.
     fn outer_headers(&self, inner: &[u8]) -> Result<inbx_pgp::mime::OuterHeaders> {

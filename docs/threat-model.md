@@ -30,6 +30,12 @@ Terse reference. Covers data inbx owns and the threats the current codebase does
 | App passwords             | OS keyring only — never on disk                               | critical                            |
 | Config (hosts, usernames) | `~/.config/inbx/config.toml`, `~/.config/inbx/theme.toml`     | medium                              |
 
+A draft the composer saves with encryption on is encrypted to your own key
+before it leaves the process, so the server's Drafts folder and the Maildir hold
+no plain text of it. Its subject and addresses are in the outer headers, `Bcc`
+among them, which sent mail does not carry, and `inbx draft save` stores its
+input as it is.
+
 Folder names map to directories with `/` replaced by `.` (Maildir++), so
 `INBOX/Work` lands at `<acct>/INBOX.Work/`.
 

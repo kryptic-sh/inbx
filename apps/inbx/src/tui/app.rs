@@ -156,6 +156,8 @@ pub(super) struct App {
     pub(super) task_tx: TaskTx,
     /// Receiver half of the background-task result channel.
     pub(super) task_rx: TaskRx,
+    /// Encrypted drafts shown in the preview, by folder and uid.
+    pub(super) opened_drafts: super::preview::OpenedDrafts,
     /// UIDs for which the user has already responded to a read-receipt prompt
     /// (either sent or declined).  Not persisted across sessions — best effort.
     pub(super) receipt_responded: HashSet<i64>,
@@ -550,6 +552,7 @@ impl App {
             pending_op_count: 0,
             task_tx,
             task_rx,
+            opened_drafts: Default::default(),
             contacts_store: None,
             receipt_responded: HashSet::new(),
             current_receipt: None,
@@ -976,7 +979,14 @@ impl App {
         let Some(composer) = self.composer.as_ref() else {
             return Ok(());
         };
-        let raw = composer.to_mime()?;
+        let raw = match super::pgp::draft_mime(&self.account, composer).await {
+            Ok(raw) => raw,
+            Err(why) => {
+                // The composer stays, so nothing is lost.
+                self.status = why;
+                return Ok(());
+            }
+        };
         // Hot-path: use MailProvider so JMAP accounts use Email/import.
         let mut provider = inbx_net::connect_provider(&self.account, Some(&self.store)).await?;
         let folders = provider.list_folders().await?;
@@ -1748,6 +1758,8 @@ impl App {
         self.msg_state = ListState::default();
         self.body.clear();
         self.body_scroll = 0;
+        // They are the other account's.
+        self.opened_drafts.clear();
         self.reload_messages().await?;
         self.pane = Pane::Folders;
         self.status = format!("switched to {}", self.account.name);
@@ -1979,7 +1991,7 @@ impl App {
             None => {
                 self.body.clear();
             }
-            Some((uid, Some(path), ..)) => {
+            Some((uid, Some(path), folder, _, _, flags)) => {
                 if raw_headers {
                     // Show raw RFC 5322 headers (everything before the first blank line).
                     self.body = match std::fs::read(&path) {
@@ -2001,13 +2013,15 @@ impl App {
                 } else {
                     self.body = render_path(&path);
                     // Parse the rendered message for receipt + code_body.
-                    if let Ok(raw) = std::fs::read(&path)
-                        && let Ok(rendered) = inbx_render::render_message(&raw, RemotePolicy::Block)
-                    {
-                        if !self.receipt_responded.contains(&uid) {
-                            self.current_receipt = rendered.read_receipt_request.clone();
+                    if let Ok(raw) = std::fs::read(&path) {
+                        if let Ok(rendered) = inbx_render::render_message(&raw, RemotePolicy::Block)
+                        {
+                            if !self.receipt_responded.contains(&uid) {
+                                self.current_receipt = rendered.read_receipt_request.clone();
+                            }
+                            self.current_rendered = Some(rendered);
                         }
-                        self.current_rendered = Some(rendered);
+                        self.open_encrypted_draft(uid, folder, &flags, raw);
                     }
                 }
             }

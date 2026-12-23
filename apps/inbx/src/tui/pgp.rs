@@ -1,10 +1,11 @@
-//! What a composed message's PGP flags need from the account.
+//! What PGP needs from the account: the flags of a composed message, and its
+//! encrypted drafts.
 
 use inbx_composer::{Composer, PgpFlags};
 use inbx_config::Account;
 use inbx_contacts::PubkeyLookup;
 
-use crate::pgp_keys;
+use crate::{drafts, pgp_keys};
 
 /// The keys a message is signed and encrypted with.
 pub(super) struct PgpKeys {
@@ -63,6 +64,70 @@ async fn signer_for(
         }
     };
     Ok((pgp_cfg, source, signer))
+}
+
+/// What to tell the user when the signing key has no passphrase.
+fn unprotected_warning(
+    account: &Account,
+    pgp_cfg: &inbx_pgp::PgpConfig,
+    signer: &inbx_pgp::KeyId,
+) -> Result<Option<String>, String> {
+    if pgp_cfg.key_source != inbx_pgp::KeySourceKind::InbxManaged {
+        return Ok(None);
+    }
+    let source = pgp_keys::managed_source(&account.name, pgp_cfg).map_err(|e| e.to_string())?;
+    Ok(pgp_keys::unprotected_notice(&source, signer, &account.name))
+}
+
+/// The bytes `composer` is stored as in Drafts. With encryption on, that is
+/// encrypted to the account's own key, or refused: never plain text.
+pub(super) async fn draft_mime(account: &Account, composer: &Composer) -> Result<Vec<u8>, String> {
+    if !composer.pgp.encrypt {
+        return composer.to_mime().map_err(|e| e.to_string());
+    }
+    encrypted_draft(account, composer)
+        .await
+        .map_err(|why| format!("draft not saved, as it can't be encrypted: {why}"))
+}
+
+async fn encrypted_draft(account: &Account, composer: &Composer) -> Result<Vec<u8>, String> {
+    let (pgp_cfg, source, signer) = signer_for(account).await?;
+    // gpg lists public keys, so the first one may be someone else's.
+    if pgp_cfg.key_source == inbx_pgp::KeySourceKind::Gnupg && pgp_cfg.key_fingerprint.is_none() {
+        return Err("pgp: set pgp.key_fingerprint".to_string());
+    }
+    let own = source
+        .export_public(&signer)
+        .await
+        .map_err(|e| format!("pgp: export own key: {e}"))?;
+    // A draft that can't be opened again is lost, so open a probe first.
+    let probe = source
+        .encrypt_to(std::slice::from_ref(&own), &[], b"probe")
+        .await
+        .map_err(|e| e.to_string())?;
+    source
+        .decrypt(&probe)
+        .await
+        .map_err(|e| format!("pgp: your key can't open it: {e}"))?;
+    composer
+        .to_encrypted_draft(&*source, &own)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The preview of an encrypted draft: what it says, or why it can't be read.
+pub(super) async fn draft_preview(account: &Account, raw: &[u8]) -> Result<String, String> {
+    let opened = async {
+        let (pgp_cfg, source, signer) = signer_for(account).await?;
+        let text = drafts::draft_text(&*source, raw).await?;
+        let warning = unprotected_warning(account, &pgp_cfg, &signer)?;
+        Ok::<_, String>((text, warning))
+    };
+    match opened.await {
+        Ok((text, None)) => Ok(format!("[PGP encrypted draft]\n\n{text}")),
+        Ok((text, Some(warning))) => Ok(format!("[PGP encrypted draft]\n[{warning}]\n\n{text}")),
+        Err(why) => Err(format!("[PGP encrypted draft, can't be read: {why}]")),
+    }
 }
 
 /// The keys `composer`'s sign and encrypt flags need, or why they can't be had.
@@ -142,14 +207,11 @@ pub(super) async fn keys_for(
         }
     }
 
-    let unprotected =
-        if composer.pgp.sign && pgp_cfg.key_source == inbx_pgp::KeySourceKind::InbxManaged {
-            let source =
-                pgp_keys::managed_source(&account.name, &pgp_cfg).map_err(|e| e.to_string())?;
-            pgp_keys::unprotected_notice(&source, &signer, &account.name)
-        } else {
-            None
-        };
+    let unprotected = if composer.pgp.sign {
+        unprotected_warning(account, &pgp_cfg, &signer)?
+    } else {
+        None
+    };
 
     // Without a fingerprint the signer is a pick among the keys, so name it.
     let several = composer.pgp.sign
@@ -317,6 +379,63 @@ mod tests {
             warning.contains("inbx pgp protect --account test"),
             "{warning}"
         );
+    }
+
+    /// A draft with something in it, encryption on.
+    fn secret_draft(account: &Account) -> Composer {
+        let mut composer = encrypting(account);
+        composer.body.set_content("meet at noon");
+        composer
+    }
+
+    #[tokio::test]
+    async fn a_draft_of_an_encrypted_message_is_encrypted_to_the_sender() {
+        let dir = tempfile::tempdir().unwrap();
+        let (account, _) = account_with_key(dir.path()).await;
+
+        let raw = draft_mime(&account, &secret_draft(&account)).await.unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("meet at noon"));
+        assert!(drafts::is_encrypted_draft(&raw, "\\Draft", None));
+        let preview = draft_preview(&account, &raw).await.unwrap();
+        assert!(preview.contains("meet at noon"), "{preview}");
+    }
+
+    #[tokio::test]
+    async fn a_draft_that_cannot_be_encrypted_is_not_stored() {
+        let empty = tempfile::tempdir().unwrap();
+        let without_pgp = account(None);
+        let without_keys = account(Some(inbx_pgp::PgpConfig {
+            key_source: inbx_pgp::KeySourceKind::InbxManaged,
+            managed_dir: Some(empty.path().to_path_buf()),
+            ..Default::default()
+        }));
+        // A public key whose secret half is elsewhere could not open the draft.
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (fingerprint, public) = key_for(elsewhere.path(), "me@example.com").await;
+        std::fs::write(dir.path().join(format!("{fingerprint}.pub.asc")), public).unwrap();
+        let without_secret = account(Some(inbx_pgp::PgpConfig {
+            key_source: inbx_pgp::KeySourceKind::InbxManaged,
+            key_fingerprint: Some(fingerprint),
+            managed_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        }));
+
+        for account in [without_pgp, without_keys, without_secret] {
+            let why = draft_mime(&account, &secret_draft(&account))
+                .await
+                .expect_err("stored");
+            assert!(why.starts_with("draft not saved"), "{why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_draft_with_encryption_off_is_stored_as_it_is() {
+        let account = account(None);
+        let mut composer = secret_draft(&account);
+        composer.pgp = PgpFlags::default();
+        let raw = draft_mime(&account, &composer).await.unwrap();
+        assert!(String::from_utf8_lossy(&raw).contains("meet at noon"));
     }
 
     #[tokio::test]

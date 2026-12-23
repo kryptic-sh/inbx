@@ -1247,6 +1247,7 @@ impl Action {
                     }
                     app.refresh_body();
                     app.pane = Pane::Preview;
+                    app.decrypt_shown_draft().await;
                 }
             }
 

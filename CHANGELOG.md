@@ -80,6 +80,19 @@ patch bumps.
   public key to your correspondents, set it as `pgp.key_fingerprint`, and keep
   the old one only to read old mail. If you passed the passphrase with
   `--passphrase`, it may be in your shell history: don't use it again.
+- **Drafts of encrypted messages were stored in plain text** (0.8.0 and older),
+  and on the server's Drafts folder with them. A draft of a message set to be
+  encrypted is now encrypted to your own key, and the TUI's preview and
+  `inbx show` decrypt it. If you have no key that can open it, the draft is not
+  saved, the composer stays open and the status line says why. Subject and
+  addresses stay readable in its outer header, `Bcc` among them, which sent mail
+  does not carry. An encrypted draft can't be finished in webmail, or in any
+  client without your key, nor in inbx, which can't reopen a draft in the
+  composer. With `gnupg`, the TUI decrypts one when you press Enter on it, and
+  `inbx show` outside a terminal does not open it. A draft that is only signed
+  is not encrypted, and `inbx draft save` stores what you give it. Drafts saved
+  before stay readable where they are: delete the ones that should not be there,
+  from the server's Drafts folder too.
 
 ### Added
 

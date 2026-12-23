@@ -63,6 +63,13 @@ pub(super) enum TaskResult {
     OAuthLoginDone {
         result: std::result::Result<(), String>,
     },
+    /// The encrypted draft `uid` of `folder` was decrypted, or could not be.
+    DraftOpened {
+        folder: String,
+        uid: i64,
+        raw: Vec<u8>,
+        text: std::result::Result<String, String>,
+    },
     /// `send_composer` finished. On success carries the byte count; on failure
     /// carries the error (message was queued in the outbox by the task).
     ComposerSent {

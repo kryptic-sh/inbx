@@ -185,10 +185,8 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 Found by reading the code on 2026-12-23 at `aba39e0`, for the
 [refactor plan](plan/01-refactor.md). None was reproduced. None has a test. The
-owner approved fixing the PGP ones first; the plan's gate gives the order.
+plan's gate gives the order.
 
-- **Drafts of encrypted mail are uploaded in plain text.** `save_draft` calls
-  `to_mime`.
 - **A server folder name can leave the account directory.** `Store::maildir_for`
   replaces only `/`. On Linux and macOS only a folder named `..` escapes, by one
   level. On Windows `\` allows full traversal.
@@ -196,11 +194,22 @@ owner approved fixing the PGP ones first; the plan's gate gives the order.
   whole URL, user info included, in its "invalid proxy URL" error.
 - **`inbx oauth set-client --client-secret`** puts a secret on the command line,
   where other processes can read it.
+- **Parts of the PGP fixes have no test**, as a test can't build the TUI's `App`
+  (`App::new` opens the user's own store) or drive a terminal or a real keyring:
+  `App::decrypt_shown_draft` behind Enter, `open_encrypted_draft` and
+  `show_draft` around the functions that are tested, the passphrase prompts of
+  `pgp keygen`, `protect`, `sign` and `decrypt`, and what the OS keyring does.
 
 ## Bugs
 
 Found the same way, on the same tree. Not reproduced.
 
+- **A saved draft can't be reopened in the composer.** No inbx code loads a
+  message from Drafts back into `Composer`: it can be read, not finished. For an
+  encrypted draft no client without the key can finish it either.
+- **A curses `pinentry` may leave a bad screen** in the TUI, after Enter on a
+  `gnupg` draft, a signed send or a draft save. Nothing clears and redraws the
+  terminal afterwards.
 - **JMAP sending sends no `identityId`.** `JmapClient::send_mime` creates the
   `EmailSubmission` without it, and RFC 8621 gives the property no default, so a
   server should refuse it. Not tried. Fix it before more sends go to JMAP.

@@ -296,8 +296,8 @@ In this order:
    key and they differ, nothing is sent. Bcc stays in the stored outer message
    and `send_message` strips it just before SMTP, so whatever sends a composed
    message over SMTP goes through it.
-   - Still to do: a draft with encrypt on is refused. Encrypting it to your own
-     key comes here or later.
+   - Drafts. Done: a draft with encrypt on is encrypted to your own key, or not
+     saved.
 3. (c) The GnuPG key import. Done: in both backends each key input holds exactly
    one key.
 4. (d) The unencrypted secret keys. Done. A new key is locked with a passphrase
@@ -498,7 +498,8 @@ The owner was not asked: `AGENTS.md` or the review of this plan settles these.
   about, and the user can discard the stored key.
 - Plain secret keys are encrypted only when the user runs `inbx pgp protect`,
   and users are told to make new ones.
-- Encrypted drafts are refused until they can be encrypted to your own key.
+- Drafts with encrypt on are encrypted to your own key, and refused when they
+  can't be.
 - `rekey_opaque_message` goes, after its test's assertions move to
   `apply_snapshot`.
 - `MailProvider::send` goes; one `inbx-net` function sends.

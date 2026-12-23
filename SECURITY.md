@@ -53,8 +53,10 @@ design decisions:
   system `gpg` keyring, or an inbx-managed armored keypair whose secret key is
   locked with your passphrase, which the OS keyring holds. Keys made by 0.8.0
   and older were written in plain text: `inbx pgp protect` locks them, but treat
-  them as exposed and replace them. **S/MIME is detection only** — inbx labels
-  an S/MIME signed or encrypted part and cannot verify, decrypt, or produce one.
+  them as exposed and replace them. A draft of a message set to be encrypted is
+  stored encrypted to your own key, with subject and addresses, `Bcc` included,
+  readable in its header. **S/MIME is detection only** — inbx labels an S/MIME
+  signed or encrypted part and cannot verify, decrypt, or produce one.
 - **Read receipts** — never sent automatically; the user must press `Y` in the
   preview pane for each message.
 - **HTML is never rendered as HTML** — the TUI converts to text via `html2text`.

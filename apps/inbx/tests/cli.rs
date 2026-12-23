@@ -210,3 +210,73 @@ async fn keys_are_read_from_both_key_directories() {
         assert!(stdout.contains(&fingerprint), "got {stdout:?}");
     }
 }
+
+/// Import a draft that says "meet at noon", encrypted to a key locked with
+/// `passphrase`, and run `inbx show` on it with no terminal.
+#[cfg(unix)]
+async fn shown_draft(home: &Path, passphrase: Option<&str>) -> Output {
+    use inbx_composer::{Composer, Identity};
+    use inbx_pgp::KeySource as _;
+
+    let keys = home.join("keys");
+    let (key, _) = inbx_pgp::inbx_managed::keygen(&keys, "Test", "me@example.com", passphrase)
+        .await
+        .unwrap();
+    let source = inbx_pgp::inbx_managed::InbxManagedSource::new(keys.clone());
+    let own = source.export_public(&key).await.unwrap();
+    let mut composer = Composer::new_blank(Identity {
+        email: "me@example.com".into(),
+        name: None,
+        signature: None,
+    });
+    composer.set_to("bob@example.com");
+    composer.body.set_content("meet at noon");
+    // What marks a message as a draft in an mbox.
+    let mut eml = b"X-Status: T\r\n".to_vec();
+    eml.extend(composer.to_encrypted_draft(&source, &own).await.unwrap());
+    std::fs::write(home.join("draft.eml"), eml).unwrap();
+    configure_pgp(home, &format!("managed_dir = \"{}\"", keys.display()));
+
+    let import = [
+        "import",
+        "--account",
+        "test",
+        "--folder",
+        "Drafts",
+        "--input",
+        "draft.eml",
+        "--eml",
+    ];
+    let out = inbx(home, &import);
+    assert!(out.status.success(), "{out:?}");
+    let uid = inbx_store::LOCAL_UID_BASE.to_string();
+    let out = inbx(
+        home,
+        &["show", "--account", "test", "--folder", "Drafts", &uid],
+    );
+    assert!(out.status.success(), "{out:?}");
+    out
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn show_opens_an_encrypted_draft() {
+    let home = tempfile::tempdir().unwrap();
+    let out = shown_draft(home.path(), None).await;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("meet at noon"), "got {stdout:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn show_says_why_a_draft_stays_closed_and_asks_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let out = shown_draft(home.path(), Some("hunter2")).await;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("can't read the encrypted draft"),
+        "got {stderr:?}"
+    );
+    assert!(!stdout.contains("meet at noon"), "got {stdout:?}");
+}

@@ -19,6 +19,7 @@ mod binds;
 mod keys;
 mod pgp;
 mod picker;
+mod preview;
 mod render;
 mod splash;
 mod tasks;
@@ -340,6 +341,12 @@ async fn handle_task_result(app: &mut App, result: tasks::TaskResult) -> Result<
                 Err(e) => format!("oauth login failed: {e}"),
             };
         }
+        TaskResult::DraftOpened {
+            folder,
+            uid,
+            raw,
+            text,
+        } => app.show_draft(&folder, uid, &raw, text),
         TaskResult::ComposerSent { result, notice } => {
             app.complete_pending();
             match result {

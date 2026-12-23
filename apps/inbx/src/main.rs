@@ -1,3 +1,4 @@
+mod drafts;
 mod mbox;
 mod pgp_keys;
 mod tui;
@@ -2103,6 +2104,14 @@ async fn cmd_ical(action: IcalCmd) -> Result<()> {
 }
 
 async fn read_message_raw(account: &str, folder: &str, uid: i64) -> Result<Vec<u8>> {
+    Ok(read_message(account, folder, uid).await?.1)
+}
+
+async fn read_message(
+    account: &str,
+    folder: &str,
+    uid: i64,
+) -> Result<(inbx_store::MessageRow, Vec<u8>)> {
     let store = inbx_store::Store::open(account).await?;
     let rows = store.list_messages(folder, u32::MAX).await?;
     let row = rows
@@ -2111,8 +2120,10 @@ async fn read_message_raw(account: &str, folder: &str, uid: i64) -> Result<Vec<u
         .with_context(|| format!("uid {uid} not in folder {folder}"))?;
     let path = row
         .maildir_path
+        .as_deref()
         .with_context(|| "message body not yet fetched")?;
-    Ok(std::fs::read(&path)?)
+    let raw = std::fs::read(path)?;
+    Ok((row, raw))
 }
 
 fn print_invite(inv: &inbx_ical::Invite) {
@@ -4145,7 +4156,7 @@ async fn cmd_list(account: Option<String>, folder: String, limit: u32) -> Result
 async fn cmd_show(account: Option<String>, folder: String, uid: i64) -> Result<()> {
     let cfg = inbx_config::load()?;
     let acct = pick_account(&cfg, account.as_deref())?;
-    let raw = read_message_raw(&acct.name, &folder, uid).await?;
+    let (row, raw) = read_message(&acct.name, &folder, uid).await?;
     let auth = inbx_render::auth::evaluate(&raw);
     let security = inbx_render::pgp::detect(&raw);
     let banner = format!(
@@ -4184,7 +4195,15 @@ async fn cmd_show(account: Option<String>, folder: String, uid: i64) -> Result<(
         );
         println!();
     }
-    println!("{}", r.plain);
+    match drafts::opened_draft(acct, &folder, &row.flags, &raw).await {
+        Ok(Some(text)) => println!("{text}"),
+        Ok(None) => println!("{}", r.plain),
+        // Why it stays closed, and then what there is to print.
+        Err(why) => {
+            eprintln!("{why:#}");
+            println!("{}", r.plain);
+        }
+    }
     Ok(())
 }
 
