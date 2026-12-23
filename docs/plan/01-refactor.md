@@ -64,7 +64,7 @@ other file of size is `.github/workflows/ci.yml` (523 lines, left alone).
 | `cmd/contacts` | `cmd_contacts`                                                                                                                   |
 | `cmd/calendar` | `cmd_cal*`, `cmd_ical`, `print_invite`, `url_to_relative_href`                                                                   |
 | `cmd/sieve`    | `cmd_sieve`                                                                                                                      |
-| `cmd/pgp`      | `cmd_pgp*`, `managed_dir_for`                                                                                                    |
+| `cmd/pgp`      | `cmd_pgp*`                                                                                                                       |
 
 ### Where the items of `app.rs` go
 
@@ -116,7 +116,8 @@ Left whole: `main` and `App::new` are a flat dispatch and a struct literal,
 Config keys, environment variables and database columns break no rule, and none
 is renamed. The refactor needs no new migration: a column name alone never
 justifies one. A migration is worth it only where stored data or its shape must
-change, as it may for the `Inbox` rows in the backlog.
+change, as it may for the `Inbox` rows
+([backlog](../backlog/server-fetch-bugs.md)).
 
 A Rust field can change type with no migration (`headers_only` to `bool`). A
 field rename needs `#[sqlx(rename)]`; do not add one for looks.
@@ -137,7 +138,7 @@ unit that passes `inbx-sync --folders` will fail to start until edited.
 
 `--remove` and `folder unsubscribe` are taste, not a broken rule: `--del` and
 `--on false` work today. The two secret flags go because the command line is
-readable by other processes. `pgp keygen --passphrase` went with gate step (d);
+readable by other processes. `pgp keygen --passphrase` went with the PGP fixes;
 `--client-secret` goes with slice 28. `export --since` stays: it takes a time,
 not a duration.
 
@@ -187,7 +188,8 @@ a `reason`.
 - `cmd_accounts_edit`, `Store::index_for_search`: pass a struct, drop the
   `allow`.
 - `Threader::ingest`: collapse the `if` and drop the `allow`.
-- `tls.rs` `deprecated`: `expect` with the reason already in the backlog.
+- `tls.rs` `deprecated`: `expect` with the reason in the
+  [backlog](../backlog/rustls-ring-provider.md).
 - `Category::order`, `draw_preview`: build-dependent; keep `allow`, add a
   reason.
 
@@ -195,7 +197,7 @@ a `reason`.
 
 22 `unwrap`, `expect`, `panic!` and `unreachable!` sites outside test modules.
 None of them is reachable from outside input. The indexing panic on a server
-date is a bug, in the backlog.
+date is a bug, in the [backlog](../backlog/server-input.md).
 
 - `unreachable!` after a string `value_parser` (`cmd_mark`, `cmd_accounts_edit`,
   `cmd_ical`): use `ValueEnum` types. `RsvpArg` already exists for the last.
@@ -216,8 +218,8 @@ date is a bug, in the backlog.
 - `ContactsStore`'s `PubkeyLookup` impl returns a store error as `Error::Rpgp`.
 - `InbxManagedSource::decrypt` returns `GpgFailed`.
 - `jmap::Error::Server { status: 0, .. }` stands for many non-HTTP failures.
-- `HOME` is read as a `String` in seven places, in `main.rs`, `app.rs` and
-  `inbx-pgp` (`git grep -n 'env::var("HOME")'`). Use `var_os` and `Path`, or
+- `HOME` is read as a `String` in `main.rs`, `app.rs` and `inbx-pgp`
+  (`git grep -n 'env::var("HOME")'`). Use `var_os` and `Path`, or
   `inbx_config::data_dir`.
 
 ### Types
@@ -280,40 +282,12 @@ which are always `None`.
 
 ## Slices, in build order
 
-### Gate: the PGP fixes, before slice 1
+### Gate: release the PGP fixes, before slice 1
 
-The owner approved these now. They are fixes, not refactor slices: each lands on
-its own with a test seen to fail. The [backlog](../backlog.md) describes them.
-In this order:
-
-1. (a) The Autocrypt harvest. Done. A key is confirmed when its row has a key
-   and `pgp_seen_unix` is NULL, a marker behind one named function, and only a
-   confirmed key is used. Harvesting never touches a confirmed row and never
-   replaces a stored key.
-2. (b) The TUI's recipients, with the To, Cc and Bcc fixes. Done, except for
-   drafts. Recipient keys are the confirmed contact keys and the `*.pub.asc`
-   files in the key directory whose user ID names the address; if both have a
-   key and they differ, nothing is sent. Bcc stays in the stored outer message
-   and `send_message` strips it just before SMTP, so whatever sends a composed
-   message over SMTP goes through it.
-   - Drafts. Done: a draft with encrypt on is encrypted to your own key, or not
-     saved.
-3. (c) The GnuPG key import. Done: in both backends each key input holds exactly
-   one key.
-4. (d) The unencrypted secret keys. Done. A new key is locked with a passphrase
-   typed by the user, and its file is mode 0600. A keyring failure is an error,
-   not an empty passphrase. A key that is already on disk in plain text is never
-   rewritten on its own: it keeps working, inbx says it has no passphrase, and
-   `inbx pgp protect` locks it, proving the new file before it replaces the old.
-   Such a key counts as exposed, and the docs say what to do.
-   `pgp keygen --passphrase` is gone.
-5. (e) The key directory. Done. `pgp.managed_dir` wins when set, else keys are
-   written to `<data>/<account>/pgp`. Keys in `~/.local/share/inbx/pgp` are
-   still read, for every command and for recipients; nothing is moved or
-   deleted, and where both hold a key the account's copy wins. The
-   `/tmp/inbx-pgp` fallback is gone.
-
-Then a release. Then the refactor.
+The PGP fixes the owner approved ahead of the refactor are on `main` (`bf1fd84`
+to `b79afbf`) and not in v0.8.0.
+[Release them](../backlog/release-pgp-fixes.md). Then the refactor. The rules
+they set are in the [design](../design.md#pgp-keys).
 
 ### How every slice works
 
@@ -338,7 +312,7 @@ and after, and the full gate. It must not change behaviour or a public path.
 6. `app.rs`:
    `app/{message_ops,folders,search,pickers,accounts,preview,selection,sync,watch}`.
    Update the `save_attachment` line in `docs/threat-model.md`.
-7. `binds.rs`: `binds/{table,invoke}`. Update `PLAN.md`.
+7. `binds.rs`: `binds/{table,invoke}`.
 8. `render.rs`: `render/{panes,status,composer,popups}` and `message_text`.
 9. `jmap.rs`: the modules in the survey. `jmap_id_to_uid` stays public.
 10. `inbx-store/src/lib.rs`: the modules in the survey, as siblings of `lib.rs`.
@@ -377,7 +351,7 @@ Proven by `git grep` finding the old name only in `CHANGELOG.md`, and the gate.
     and the `completion` test in `apps/inbx/tests/cli.rs`. The entry names the
     removal of `--client-secret` as breaking.
 29. Constants and internal names. Fix the `MAX_SSE_RECORD_BYTES` mention in the
-    backlog.
+    [backlog](../backlog/server-input.md).
 
 ### Sending
 
@@ -386,15 +360,28 @@ Slices 30 to 32 ship in one release: Graph scopes end SMTP sending for a Graph
 account until 32 routes it through Graph.
 
 30. Graph: ask for Graph scopes on a Graph account and post the message as
-    base64. Such a user signs in again: a `Breaking` entry.
+    base64. Such a user signs in again: a `Breaking` entry. Today `oauth.rs`
+    asks only for the Outlook IMAP and SMTP scopes, and `GraphClient::send_mime`
+    and its `append_draft` post raw MIME, where Microsoft's "Send emails with
+    MIME content" page asks for base64. Neither was tried against the service.
 31. JMAP sending: send the `identityId` that RFC 8621 asks for, and keep a Sent
-    copy.
+    copy. `JmapClient::send_mime` creates the `EmailSubmission` without the
+    property, which has no default, so a server should refuse it (not tried),
+    and destroys its copy after submission (`onSuccessDestroyEmail`).
 32. One send function in `inbx-net`: move the transport `match` of `cmd_send`
     into it, use it for every send (composer, calendar reply, read receipt,
     unsubscribe, outbox), and delete `MailProvider::send`. An IMAP account needs
-    no IMAP connection to send.
+    no IMAP connection to send. Today every send but `inbx send` and the `graph`
+    and `jmap` subcommands goes through SMTP, whatever the account's transport.
+    The TUI, unlike `inbx send`, appends no Sent copy on IMAP and harvests no
+    contacts. Graph and JMAP sends also pass a recipient without an address to
+    the server, which SMTP refuses by name; `check_message` cannot run before
+    them as it is, since it refuses mail with no `From`, which such a server may
+    fill in.
 33. One outbox drain replaces the five. The TUI's keeps "retry everything now";
-    the others send only what is due.
+    the others send only what is due. The TUI's also ignores a failed
+    `outbox_delete`, so the mail is sent again next time, and reports 0 sent and
+    0 failed when `outbox_list` fails; the new one reports both.
 
 ### Idiom
 
@@ -435,8 +422,8 @@ Each change of behaviour gets a test seen to fail first.
   crates; a user's `RUST_LOG` prefix still matches child modules.
 - CI smoke-tests man page names such as `inbx-accounts-add.1`, and no page may
   come from both binaries.
-- Docs that name a moved file: `docs/threat-model.md` (References) and `PLAN.md`
-  (`binds.rs`).
+- Docs that name a moved file: `docs/threat-model.md` (References) and items in
+  `docs/backlog/`.
 - No test or CI step filters tests by module path.
 
 ## Checks
@@ -458,16 +445,17 @@ the backlog.
 - No other plan exists.
 - The open pull requests are Dependabot's, and touch only manifests and the
   lockfile. They collide with no move.
-- The `hjkl-*` entry in the backlog changes `keys.rs`, `splash.rs`, `tui.rs`
-  and, if the TUI moves to `ttyr`, the key types in `binds`. Do slices 1, 7 and
-  19 first. Those hjkl bumps cannot pass CI alone, so they block nothing.
-- The `pgp`, `rand`, `sqlx` and `rustls` upgrades in the backlog change
+- The [`hjkl-*` upgrade](../backlog/hjkl-crossterm-keys.md) changes `keys.rs`,
+  `splash.rs`, `tui.rs` and, if the TUI moves to `ttyr`, the key types in
+  `binds`. Do slices 1, 7 and 19 first. Those hjkl bumps cannot pass CI alone,
+  so they block nothing.
+- The [`pgp` and `rand`](../backlog/pgp-upgrade.md),
+  [`sqlx`](../backlog/sqlx-upgrade.md) and
+  [`rustls`](../backlog/rustls-ring-provider.md) upgrades change
   `inbx_managed.rs`, `mime.rs`, `autocrypt` and `tls.rs`. Do slice 14 first.
-- The PGP fixes in the gate change `app.rs`, the composer and `inbx-pgp`. They
-  land first, so the moves carry them.
 - The other bugs in the backlog are not part of this plan, except the "Sending"
   slices.
-- "Local mail can't be flagged, moved or deleted" adds to `message_ops`,
+- [Actions on imported mail](../backlog/imported-mail.md) add to `message_ops`,
   `mailbox` and `store`. Do slices 3, 6 and 10 first.
 
 ## Left alone
@@ -487,19 +475,14 @@ the backlog.
 
 1. **Two account pickers.** `a` opens a hand-built overlay, `<Space>b` the fuzzy
    picker. Keep both, or bind `a` to the fuzzy picker and delete the overlay
-   with its state, key handler, drawing and `Context`. Recommended: delete it.
+   with its state, key handler, drawing and `Context`. Recommendation (not an
+   answer): delete it.
 
 ## Settled
 
 The owner was not asked: `AGENTS.md` or the review of this plan settles these.
 
 - `folder unsubscribe`.
-- A contact's new key never silently replaces the stored one. It is warned
-  about, and the user can discard the stored key.
-- Plain secret keys are encrypted only when the user runs `inbx pgp protect`,
-  and users are told to make new ones.
-- Drafts with encrypt on are encrypted to your own key, and refused when they
-  can't be.
 - `rekey_opaque_message` goes, after its test's assertions move to
   `apply_snapshot`.
 - `MailProvider::send` goes; one `inbx-net` function sends.

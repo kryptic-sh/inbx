@@ -34,7 +34,7 @@ design decisions:
   of blocked images.
 - **TLS hard-fail** — rustls + webpki roots. `TlsMode` has exactly two variants,
   `tls` and `starttls`; there is no plaintext mode and STARTTLS aborts rather
-  than falling back when the server does not advertise the capability.
+  than falling back when the server refuses it.
 - **Keyring-only tokens** — OAuth2 / app-password tokens stored in the OS
   keyring, never written to disk in plaintext. No call site logs a token; note
   that this is a convention, not an enforced redaction layer.

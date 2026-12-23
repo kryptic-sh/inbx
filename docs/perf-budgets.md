@@ -1,6 +1,6 @@
 # Performance Budgets
 
-Four hot-path budgets from PLAN.md with measured baselines.
+Hot-path budgets for inbx, with measured baselines.
 
 ## Budgets & Measured Numbers
 
@@ -30,15 +30,17 @@ Criterion HTML reports land in `target/criterion/`.
 
 - **In-memory SQLite**: all benches use `:memory:`. Real-disk numbers are higher
   depending on fsync policy and cold-page cache. These are lower bounds.
-- **Cold start budget** (PLAN: <200 ms): The bench measures only the
+- **Cold start budget** (<200 ms): The bench measures only the
   `Store::from_pool` + migration path, not binary startup time. Binary startup
   (linking, dynamic loader, tokio init) adds ~10–50 ms depending on the host;
   this is not measurable with criterion.
-- **Threader scaling**: ingest_1000 at ~484 ms is proportional to the O(n²)
-  per-message cycle-check walk. With real mail (mostly shallow threads) the
-  constant factor is much lower; the bench uses a worst-case mix.
-- **Memory budget** (PLAN: <200 MB for 100k indexed): NOT benchmarkable with
-  criterion. Use `valgrind --tool=massif` or `heaptrack` for manual profiling:
+- **Threader numbers are old**: they predate `6dc7d90` (2026-08-12), which
+  batched the placeholder inserts and moved the root and cycle checks into
+  recursive queries. The growth of `ingest_1000` was put down to the per-message
+  cycle check; the bench uses a worst-case mix.
+- **Memory budget** (<200 MB resident for 100k messages indexed): NOT
+  benchmarkable with criterion. Use `valgrind --tool=massif` or `heaptrack` for
+  manual profiling:
 
   ```bash
   heaptrack target/release/inbx-sync

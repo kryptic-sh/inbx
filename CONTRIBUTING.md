@@ -34,7 +34,7 @@ need `libdbus-1-dev` + `pkg-config` for the keyring backend.
 - `xtask` — cargo-xtask stub; no tasks are defined yet
 
 There is no `inbx-core` crate. It was planned, ended up empty, and was dropped
-at v0.1.3 — see the note in `PLAN.md`.
+at v0.2.0 — see [`docs/design.md`](docs/design.md).
 
 ## MSRV policy
 
@@ -77,13 +77,11 @@ cargo bench -p inbx-store
 ```
 
 Budgets and the last measured numbers are in
-[`docs/perf-budgets.md`](docs/perf-budgets.md); the targets they track are in
-`PLAN.md` "Performance Budgets". CI does **not** run benches — regressions are
-caught by running them locally.
+[`docs/perf-budgets.md`](docs/perf-budgets.md). CI does **not** run benches —
+regressions are caught by running them locally.
 
 There are currently no `insta` snapshot tests, no proptest suites, and no
-`cargo fuzz` harnesses in this repo. `PLAN.md` "Testing" lists those as intent,
-not as something you can run today.
+`cargo fuzz` harnesses in this repo.
 
 ## Releases
 

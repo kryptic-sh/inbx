@@ -297,10 +297,11 @@ jobs:
   # the build matrix's archives and their .sha256 files that they read. The
   # aur-bin and brew-tap shared actions render the package file from them and
   # push over SSH. Each job reads its key as `secrets.<NAME>` inside the
-  # `release` environment; the key is an org secret today and moves to a
-  # `release` environment secret (docs/backlog.md). AUR_SSH_KEY is an ed25519
-  # private key whose public half is registered on the AUR account that owns
-  # the `inbx-bin` package. A prerelease tag skips both: makepkg rejects a
+  # `release` environment; the key is an org secret today, and whether it
+  # moves to a `release` environment secret is open
+  # (docs/backlog/publish-secrets-location.md). AUR_SSH_KEY is an ed25519
+  # private key whose public half is registered on the AUR account that owns the
+  # `inbx-bin` package. A prerelease tag skips both: makepkg rejects a
   # hyphenated pkgver, and the stable tap should not get one. The actions read
   # the package's description, licence, homepage and maintainer with
   # `cargo metadata`, run by the runner's cargo on the toolchain

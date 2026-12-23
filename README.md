@@ -81,8 +81,8 @@ xtask/            cargo-xtask stub (no tasks defined yet)
   MOVE/COPY (RFC 6851), EXPUNGE, mailbox CRUD, SUBSCRIBE
 - **Attachments** — `<Space>a` picker writes the selected part to
   `~/Downloads/`; inbx never opens or executes an attachment
-- **Address book** — frecency-ranked, harvest-on-send, CardDAV pull / push /
-  discover
+- **Address book** — frecency-ranked, harvest on send from the CLI, CardDAV pull
+  / push / discover
 - **Templates** — RFC 5322 files under `$XDG_DATA_HOME/inbx/<acct>/templates/`
 - **List-Unsubscribe** — RFC 8058 one-click
 
@@ -151,6 +151,15 @@ Per account, `[accounts.transport]` picks which protocol the top-level `fetch` /
 `"jmap"` with a `session_url`. The `graph` and `jmap` subcommands drive those
 backends directly regardless of the setting.
 
+`[accounts.pgp]` sets up PGP: `key_source` (`"gnupg"` or `"inbx-managed"`),
+`key_fingerprint` to pick a key, `managed_dir` for where `inbx-managed` keys
+are, and `prefer_encrypt_mutual` (default `true`).
+
+`[accounts.proxy]` takes a SOCKS5 `url` (`socks5://` or `socks5h://`) and an
+optional `username`, whose password is read from the OS keyring (service
+`inbx-proxy`, user `<account>.proxy`). IMAP and ManageSieve use it with app
+passwords. SMTP does not, and Graph, JMAP and OAuth have no SOCKS support.
+
 ## Install
 
 **macOS on Apple Silicon (Homebrew)**
@@ -211,7 +220,8 @@ built-in dark palette.
 The composer is built on [hjkl-editor](https://github.com/kryptic-sh/hjkl)
 `runtime::*`.
 
-See [PLAN.md](PLAN.md) for full design.
+See [docs/](docs/README.md) for the design notes, the threat model and what is
+planned.
 
 ## Contributing
 

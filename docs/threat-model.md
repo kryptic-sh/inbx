@@ -22,7 +22,7 @@ Terse reference. Covers data inbx owns and the threats the current codebase does
 | SQLite index + FTS5       | `~/.local/share/inbx/<acct>/index.sqlite`                     | high                                |
 | Contacts + pubkeys        | `~/.local/share/inbx/<acct>/contacts.sqlite`                  | high                                |
 | Cached CalDAV events      | `~/.local/share/inbx/<acct>/calendar/<uid>.ics`               | medium                              |
-| Log files                 | `~/.local/share/inbx/log/inbx.YYYY-MM-DD`                     | medium                              |
+| Log files                 | `~/.local/share/inbx/log/inbx{,-sync}.YYYY-MM-DD`             | medium                              |
 | inbx-managed PGP keys     | `~/.local/share/inbx/<acct>/pgp/`, `~/.local/share/inbx/pgp/` | critical                            |
 | gnupg keys                | `~/.gnupg/`                                                   | critical (managed by gpg, not inbx) |
 | Sync daemon IPC socket    | `$XDG_RUNTIME_DIR/inbx-sync.sock` (`$TMPDIR` on macOS)        | medium                              |
@@ -37,7 +37,8 @@ among them, which sent mail does not carry, and `inbx draft save` stores its
 input as it is.
 
 Folder names map to directories with `/` replaced by `.` (Maildir++), so
-`INBOX/Work` lands at `<acct>/INBOX.Work/`.
+`INBOX/Work` lands at `<acct>/INBOX.Work/`. A name such as `..` is not caught
+([backlog](backlog/server-input.md)).
 
 **Mode note.** A new `inbx-managed` secret key file is created `0600` on Unix,
 and its key material is locked with your passphrase. Windows has no mode bits:
@@ -45,14 +46,15 @@ the file gets the access list of its directory, which inside a user profile
 admits that user, the system and administrators; a `pgp.managed_dir` outside the
 profile gets whatever that directory allows. For everything else, `inbx-store`
 creates the data directory with `create_dir_all` but does not explicitly `chmod`
-the SQLite files. File mode is set by the process umask (typically `0600` or
-`0640` depending on user config). The same applies to Maildir files, cached
-`.ics` events, log files, and `inbx-managed` public key files — users who need
-hard `0600` should set `umask 0077` in their shell profile. The two exceptions
-that do set an explicit mode: the sync daemon's IPC socket is chmod `0600`, and
-`inbx-pgp::gnupg` chmods the **throw-away** temp homedirs it builds for verify /
-import to `0o700`. inbx never chmods the user's real `~/.gnupg` — that stays
-gpg's responsibility.
+the SQLite files. File mode is set by the process umask, so under a umask of
+`022` other users can read them where the directories above allow
+([backlog](backlog/security-hardening.md)). The same applies to Maildir files,
+cached `.ics` events, log files, and `inbx-managed` public key files — users who
+need hard `0600` should set `umask 0077` in their shell profile. The two
+exceptions that do set an explicit mode: the sync daemon's IPC socket is chmod
+`0600`, and `inbx-pgp::gnupg` chmods the **throw-away** temp homedirs it builds
+for verify / import to `0o700`. inbx never chmods the user's real `~/.gnupg` —
+that stays gpg's responsibility.
 
 ---
 
@@ -104,11 +106,14 @@ follow umask; see Mode note above.
 
 **Scenario.** Normal multi-user Linux. Attacker is a different `uid`.
 
-**Impact.** Maildir and SQLite are readable only by the owning uid (standard
-filesystem DAC). OS keyring is per-user (`libsecret` / `keychain` / `kwallet`).
+**Impact.** inbx sets no mode on the Maildir or SQLite files, so whether another
+uid can read them depends on the umask and the directories above (see Mode
+note). OS keyring is per-user (`libsecret` / `keychain` / `kwallet`).
 
 **Mitigation.** Standard Unix DAC. inbx does not require any special privilege
-beyond the user's own files.
+beyond the user's own files. With `XDG_RUNTIME_DIR` unset on Linux, the daemon's
+socket is in `/tmp`; an audit on 2026-08-11 established no cross-user exploit of
+its stale-socket recovery there.
 
 ---
 
@@ -122,10 +127,15 @@ beyond the user's own files.
 
 - `inbx-net::imap` uses `rustls` with `webpki-roots`; rejects invalid certs.
   There is no plaintext mode. STARTTLS is an explicit per-account setting and
-  hard-fails (`Error::StarttlsUnsupported`) when the server does not advertise
-  the capability — it never falls through to an unencrypted session.
+  hard-fails (`Error::StarttlsUnsupported`) when the server refuses `STARTTLS` —
+  it never falls through to an unencrypted session.
 - ManageSieve client (`inbx-net::sieve`) connects over implicit TLS to
-  port 4190. Same `rustls` stack.
+  port 4190. Same `rustls` stack. A server that expects `STARTTLS` there, as
+  [RFC 5804] describes, should fail the handshake
+  ([backlog](backlog/server-fetch-bugs.md)).
+- `accounts.proxy` carries IMAP and ManageSieve for app-password accounts. SMTP
+  does not use it, so the mail server sees your address when you send
+  ([backlog](backlog/proxy-gaps.md)).
 - OAuth2 codes and refresh tokens are exchanged only over the provider's HTTPS
   token endpoint (`oauth2.googleapis.com/token`,
   `login.microsoftonline.com/{tenant}/oauth2/v2.0/token`). Stored in the OS
@@ -200,7 +210,8 @@ Would require a key-derivation layer (passphrase → Argon2 → AES-GCM-SIV) app
 per-page (SQLite) or per-message (Maildir). Cost: query latency on every fetch,
 passphrase prompt at startup or on each sync, key-management UX surface that
 inbx does not yet have. Decision: defer until a user reports a concrete threat
-that FDE does not address. This is the primary known gap.
+that FDE does not address (issue #7, closed as not planned). This is the primary
+known gap.
 
 ### Plausible deniability
 
@@ -212,13 +223,14 @@ inbx itself does not depend on `zeroize` and does not scrub passphrases, key
 bytes, or decrypted message buffers it holds. The pinned `pgp` (rpgp) release
 does derive `ZeroizeOnDrop` on its plain secret-key params, so key material
 inside rpgp's own types is cleared; anything inbx copies out of them is not.
-Tracked as future work.
+Open: [backlog](backlog/security-hardening.md).
 
 ### Process-level isolation
 
 No seccomp / Landlock / AppArmor profile today. Everything runs as the user
 process. Future: apply a restrictive seccomp profile to the rendering crate
-(`inbx-render`) which handles the highest-risk untrusted input.
+(`inbx-render`) which handles the highest-risk untrusted input
+([backlog](backlog/security-hardening.md)).
 
 ---
 
