@@ -10,6 +10,7 @@ pub mod gnupg;
 pub mod inbx_managed;
 pub mod mime;
 pub mod recipients;
+mod usable;
 pub mod wkd;
 
 pub use config::{KeySourceKind, PgpConfig};

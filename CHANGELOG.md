@@ -59,6 +59,10 @@ patch bumps.
   to the others, and a key file holding two keys encrypted to both. The
   `inbx-managed` source used only the first of them. Both now refuse a key input
   that does not hold exactly one key.
+- **Mail could be encrypted to a key its owner had given up** (`inbx-managed`):
+  a revoked or expired key or subkey, an old subkey after a new one was added,
+  or a primary key not meant for encryption. The newest usable subkey is now
+  used, and a key with nothing usable is refused.
 - A reply could be refused because it had switched PGP on for an account that
   cannot use it. It now does so only for an account with a PGP config and a
   signing key; a recipient without a key leaves it on, and the send says so.

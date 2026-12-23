@@ -12,13 +12,14 @@ use std::{
 use pgp::{
     composed::{ArmorOptions, Deserializable, DetachedSignature, Message, MessageBuilder},
     crypto::{hash::HashAlgorithm, sym::SymmetricKeyAlgorithm},
-    types::{KeyDetails, Password},
+    types::{KeyDetails, Password, Timestamp},
 };
 use rand::thread_rng;
 
 use crate::{
     ArmoredKey, Ciphertext, KeyId, KeySource, Plaintext, Signature, VerifyResult,
     error::{Error, Result},
+    usable::encryption_key,
 };
 
 /// The one public key in `armored`. Reading only the first of several would
@@ -240,20 +241,7 @@ impl KeySource for InbxManagedSource {
         for (armored, hide) in recipients.chain(hidden) {
             let pubkey = sole_public_key(&armored.0)?;
 
-            // Look for an encryption-capable subkey first; fall back to the
-            // primary key. Only a subkey the primary key signed counts: anyone
-            // can attach their own to a copy of someone's key.
-            let enc_subkey = pubkey.public_subkeys.iter().find(|sk| {
-                sk.signatures.iter().any(|sig| {
-                    let kf = sig.key_flags();
-                    (kf.encrypt_comms() || kf.encrypt_storage())
-                        && sig
-                            .verify_subkey_binding(&pubkey.primary_key, &sk.key)
-                            .is_ok()
-                })
-            });
-
-            match (enc_subkey, hide) {
+            match (encryption_key(&pubkey, Timestamp::now())?, hide) {
                 (Some(sk), false) => builder.encrypt_to_key(&mut rng, &sk.key),
                 (Some(sk), true) => builder.encrypt_to_key_anonymous(&mut rng, &sk.key),
                 (None, false) => builder.encrypt_to_key(&mut rng, &pubkey),
