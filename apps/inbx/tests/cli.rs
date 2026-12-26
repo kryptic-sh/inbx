@@ -1,7 +1,10 @@
 //! The command line, run through the built binary.
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{
+    Command,
+    Output,
+};
 
 /// Runs `inbx` with its home and XDG directories inside `home`, so what it
 /// creates shows up there. Windows resolves its directories without them.
@@ -215,7 +218,10 @@ async fn keys_are_read_from_both_key_directories() {
 /// `passphrase`, and run `inbx show` on it with no terminal.
 #[cfg(unix)]
 async fn shown_draft(home: &Path, passphrase: Option<&str>) -> Output {
-    use inbx_composer::{Composer, Identity};
+    use inbx_composer::{
+        Composer,
+        Identity,
+    };
     use inbx_pgp::KeySource as _;
 
     let keys = home.join("keys");

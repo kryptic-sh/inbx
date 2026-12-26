@@ -4,9 +4,22 @@
 //! `inbx_config::Config` and the password is stored in the OS keyring via
 //! `inbx_config::store_password`.
 
-use anyhow::{Result, bail};
-use hjkl_form::{Field, FieldMeta, Form, TextFieldEditor};
-use inbx_config::{Account, AuthMethod, TlsMode, Transport};
+use anyhow::{
+    Result,
+    bail,
+};
+use hjkl_form::{
+    Field,
+    FieldMeta,
+    Form,
+    TextFieldEditor,
+};
+use inbx_config::{
+    Account,
+    AuthMethod,
+    TlsMode,
+    Transport,
+};
 
 /// Field indices (positional constants for readability).
 const IDX_NAME: usize = 0;

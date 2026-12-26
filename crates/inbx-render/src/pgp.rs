@@ -5,7 +5,11 @@
 //! crypto verification lands when we add a key store under
 //! ~/.local/share/inbx/<account>/pgp/.
 
-use mail_parser::{MessageParser, MimeHeaders, PartType};
+use mail_parser::{
+    MessageParser,
+    MimeHeaders,
+    PartType,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SecureKind {

@@ -1,11 +1,25 @@
-use std::io::{Stdout, stdout};
+use std::io::{
+    Stdout,
+    stdout,
+};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream};
+use anyhow::{
+    Context,
+    Result,
+};
+use crossterm::event::{
+    DisableMouseCapture,
+    EnableMouseCapture,
+    Event,
+    EventStream,
+};
 use crossterm::execute;
 use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    EnterAlternateScreen,
+    LeaveAlternateScreen,
+    disable_raw_mode,
+    enable_raw_mode,
 };
 use futures_util::StreamExt;
 use inbx_config::Account;

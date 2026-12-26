@@ -8,14 +8,26 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use inbx_config::{Account, AuthMethod};
+use inbx_config::{
+    Account,
+    AuthMethod,
+};
 use rustls::pki_types::ServerName;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufStream};
+use tokio::io::{
+    AsyncRead,
+    AsyncReadExt,
+    AsyncWriteExt,
+    BufStream,
+};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
-use crate::{oauth, proxy, tls};
+use crate::{
+    oauth,
+    proxy,
+    tls,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

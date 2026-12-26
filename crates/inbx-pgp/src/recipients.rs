@@ -3,13 +3,24 @@
 use std::path::Path;
 
 use pgp::{
-    composed::{Deserializable, SignedPublicKey},
-    types::{Fingerprint, KeyDetails},
+    composed::{
+        Deserializable,
+        SignedPublicKey,
+    },
+    types::{
+        Fingerprint,
+        KeyDetails,
+    },
 };
 
 use crate::{
-    ArmoredKey, KeyDirs, PubkeyLookup,
-    error::{Error, Result},
+    ArmoredKey,
+    KeyDirs,
+    PubkeyLookup,
+    error::{
+        Error,
+        Result,
+    },
 };
 
 /// A recipient's key: the one among the `*.pub.asc` files in `dirs` with a user
@@ -129,7 +140,10 @@ fn names(key: &SignedPublicKey, email: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{KeySource, inbx_managed};
+    use crate::{
+        KeySource,
+        inbx_managed,
+    };
 
     /// Write a new key for `email` into `dir`; returns its public half.
     async fn key_for(dir: &Path, email: &str) -> String {

@@ -1,14 +1,32 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{
+    SystemTime,
+    UNIX_EPOCH,
+};
 
 use async_imap::Authenticator;
 use async_imap::Session;
 use async_imap::imap_proto::NameAttribute;
-use futures_util::{TryStream, TryStreamExt};
-use inbx_config::{Account, AuthMethod, TlsMode};
+use futures_util::{
+    TryStream,
+    TryStreamExt,
+};
+use inbx_config::{
+    Account,
+    AuthMethod,
+    TlsMode,
+};
 
-use crate::{oauth, proxy, tls};
+use crate::{
+    oauth,
+    proxy,
+    tls,
+};
 use rustls::pki_types::ServerName;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufStream};
+use tokio::io::{
+    AsyncBufReadExt,
+    AsyncWriteExt,
+    BufStream,
+};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -245,7 +263,10 @@ pub async fn search_since(
 }
 
 fn days_ago_to_imap_date(days: u32) -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{
+        SystemTime,
+        UNIX_EPOCH,
+    };
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -681,7 +702,10 @@ fn format_addrs(addrs: &[async_imap::imap_proto::Address<'_>]) -> String {
 mod tests {
     use std::borrow::Cow;
 
-    use super::{collect_stream, imap_flag_token};
+    use super::{
+        collect_stream,
+        imap_flag_token,
+    };
 
     #[test]
     fn imap_flag_tokens_are_canonical_not_debug_labels() {

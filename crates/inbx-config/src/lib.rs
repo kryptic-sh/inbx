@@ -6,7 +6,10 @@ use std::path::PathBuf;
 
 use inbx_pgp::KeyDirs;
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize,
+    Serialize,
+};
 
 /// Parsed representation of a SOCKS5 proxy URL.
 #[derive(Debug, Clone)]

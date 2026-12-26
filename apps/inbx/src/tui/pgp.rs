@@ -1,11 +1,17 @@
 //! What PGP needs from the account: the flags of a composed message, and its
 //! encrypted drafts.
 
-use inbx_composer::{Composer, PgpFlags};
+use inbx_composer::{
+    Composer,
+    PgpFlags,
+};
 use inbx_config::Account;
 use inbx_contacts::PubkeyLookup;
 
-use crate::{drafts, pgp_keys};
+use crate::{
+    drafts,
+    pgp_keys,
+};
 
 /// The keys a message is signed and encrypted with.
 pub(super) struct PgpKeys {

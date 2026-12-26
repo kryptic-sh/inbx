@@ -1,8 +1,20 @@
-use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use base64::{
+    Engine,
+    engine::general_purpose::STANDARD as B64,
+};
 use inbx_pgp::{
-    ArmoredKey, KeySource, Signature,
-    inbx_managed::{InbxManagedSource, keygen},
-    mime::{OuterHeaders, encrypt_pgp_mime, sign_pgp_mime},
+    ArmoredKey,
+    KeySource,
+    Signature,
+    inbx_managed::{
+        InbxManagedSource,
+        keygen,
+    },
+    mime::{
+        OuterHeaders,
+        encrypt_pgp_mime,
+        sign_pgp_mime,
+    },
 };
 
 /// Base64-decode a MIME part body (stripping whitespace first).

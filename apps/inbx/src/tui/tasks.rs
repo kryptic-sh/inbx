@@ -11,7 +11,11 @@
 use std::sync::Arc;
 
 use inbx_net::sieve::SieveScript;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{
+    UnboundedReceiver,
+    UnboundedSender,
+    unbounded_channel,
+};
 
 /// Result of a background op, posted from the spawned task back to App.
 pub(super) enum TaskResult {

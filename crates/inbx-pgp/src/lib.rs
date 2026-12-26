@@ -15,8 +15,14 @@ mod secret_key;
 mod usable;
 pub mod wkd;
 
-pub use config::{KeySourceKind, PgpConfig};
-pub use error::{Error, Result};
+pub use config::{
+    KeySourceKind,
+    PgpConfig,
+};
+pub use error::{
+    Error,
+    Result,
+};
 pub use key_dirs::KeyDirs;
 pub use recipients::RecipientKeys;
 

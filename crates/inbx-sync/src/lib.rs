@@ -695,15 +695,32 @@ pub async fn index_in_store(
 
 #[cfg(test)]
 mod tests {
-    use inbx_net::{HeaderRow, provider::HeaderSnapshot, provider::SnapshotTransport};
-    use inbx_store::{MessageRow, Store};
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use inbx_net::{
+        HeaderRow,
+        provider::HeaderSnapshot,
+        provider::SnapshotTransport,
+    };
+    use inbx_store::{
+        MessageRow,
+        Store,
+    };
+    use sqlx::sqlite::{
+        SqliteConnectOptions,
+        SqlitePoolOptions,
+    };
 
     #[cfg(unix)]
     use super::emit_folder_updated;
-    use super::{apply_snapshot, canonical_folder_name, is_plain_address};
+    use super::{
+        apply_snapshot,
+        canonical_folder_name,
+        is_plain_address,
+    };
     #[cfg(unix)]
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{
+        AtomicUsize,
+        Ordering,
+    };
     #[cfg(unix)]
     use std::time::Duration;
     #[cfg(unix)]

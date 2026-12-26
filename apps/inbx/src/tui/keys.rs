@@ -1,12 +1,24 @@
 use anyhow::Result;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 use hjkl_engine_tui::crossterm_to_input;
 use hjkl_form::FormMode;
 use hjkl_picker::PickerEvent;
 use inbx_composer::FocusedEditor;
 
-use super::app::{ActivePicker, App, FolderCrudPrompt, LeaderState};
-use super::binds::{Action, Context};
+use super::app::{
+    ActivePicker,
+    App,
+    FolderCrudPrompt,
+    LeaderState,
+};
+use super::binds::{
+    Action,
+    Context,
+};
 
 /// Returns true to quit the TUI.
 ///

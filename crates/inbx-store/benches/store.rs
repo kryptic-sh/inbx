@@ -1,5 +1,13 @@
-use criterion::{Criterion, criterion_group, criterion_main};
-use inbx_store::{FolderRow, MessageRow, Store};
+use criterion::{
+    Criterion,
+    criterion_group,
+    criterion_main,
+};
+use inbx_store::{
+    FolderRow,
+    MessageRow,
+    Store,
+};
 use sqlx::sqlite::SqlitePoolOptions;
 use std::sync::OnceLock;
 use std::time::Duration;

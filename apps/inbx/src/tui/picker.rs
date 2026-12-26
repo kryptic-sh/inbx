@@ -1,10 +1,20 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 use std::thread::JoinHandle;
 
-use hjkl_picker::{PickerAction, PickerLogic, RequeryMode};
+use hjkl_picker::{
+    PickerAction,
+    PickerLogic,
+    RequeryMode,
+};
 use inbx_config::Account;
 use inbx_net::sieve::SieveScript;
-use inbx_store::{FolderRow, MessageRow};
+use inbx_store::{
+    FolderRow,
+    MessageRow,
+};
 
 /// Generic stashed-result source. Items are populated up-front; `select`
 /// writes the chosen payload into `last_picked` and returns `PickerAction::None`.
@@ -158,7 +168,11 @@ pub(super) fn sieve_picker(
 
 /// Extract attachments from a raw RFC 5322 message. Returns `(filename, bytes)` pairs.
 pub(super) fn extract_attachments(raw: &[u8]) -> Vec<(String, Vec<u8>)> {
-    use mail_parser::{MessageParser, MimeHeaders, PartType};
+    use mail_parser::{
+        MessageParser,
+        MimeHeaders,
+        PartType,
+    };
 
     let Some(parsed) = MessageParser::default().parse(raw) else {
         return Vec::new();

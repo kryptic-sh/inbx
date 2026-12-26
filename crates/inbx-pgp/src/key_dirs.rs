@@ -1,6 +1,9 @@
 //! Where an account's inbx-managed keys are.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 /// The key directories of an account.
 #[derive(Debug, Clone, PartialEq, Eq)]

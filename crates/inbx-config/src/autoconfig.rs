@@ -4,7 +4,10 @@
 //! provider hint based on a built-in table of common providers. Unknown
 //! domains fall back to a `imap.<domain>` / `smtp.<domain>` heuristic guess.
 
-use crate::{OAuthProvider, TlsMode};
+use crate::{
+    OAuthProvider,
+    TlsMode,
+};
 
 /// Where the suggestion came from.
 #[derive(Debug, Clone, PartialEq, Eq)]

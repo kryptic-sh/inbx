@@ -17,10 +17,20 @@
 //! hash helpers in `inbx_net`; the raw ID is retained in `provider_id` for
 //! reverse lookup and snapshot reconciliation.
 
-use crate::{graph, imap, jmap};
-use inbx_config::{Account, Transport};
+use crate::{
+    graph,
+    imap,
+    jmap,
+};
+use inbx_config::{
+    Account,
+    Transport,
+};
 
-pub use crate::imap::{FolderInfo, HeaderRow};
+pub use crate::imap::{
+    FolderInfo,
+    HeaderRow,
+};
 
 /// A successful header fetch.  Metadata belongs to the folder snapshot, not a
 /// message row, so it remains available for empty folders.
@@ -484,8 +494,14 @@ mod tests {
 
     #[tokio::test]
     async fn opaque_ids_with_matching_low_32_bits_remain_distinct_in_store() {
-        use inbx_store::{MessageRow, Store};
-        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+        use inbx_store::{
+            MessageRow,
+            Store,
+        };
+        use sqlx::sqlite::{
+            SqliteConnectOptions,
+            SqlitePoolOptions,
+        };
 
         let first = "dEWq2kXU1RQQxVgy";
         let second = "hhON8vh9f5y6GdM0";
@@ -571,8 +587,14 @@ mod tests {
     /// triggers the slow-path scan in the real resolve helpers).
     #[tokio::test]
     async fn store_provider_id_fast_path() {
-        use inbx_store::{MessageRow, Store};
-        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+        use inbx_store::{
+            MessageRow,
+            Store,
+        };
+        use sqlx::sqlite::{
+            SqliteConnectOptions,
+            SqlitePoolOptions,
+        };
 
         // Build an in-memory store with all migrations applied.
         let opts = SqliteConnectOptions::new().in_memory(true);

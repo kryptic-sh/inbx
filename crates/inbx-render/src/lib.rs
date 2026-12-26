@@ -6,12 +6,26 @@ pub mod phishing;
 #[cfg(feature = "tree-sitter")]
 pub use hjkl_bonsai;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{
+    HashMap,
+    HashSet,
+};
 
-use mail_parser::{Address, Header, HeaderValue, Message, MessageParser, MimeHeaders, PartType};
+use mail_parser::{
+    Address,
+    Header,
+    HeaderValue,
+    Message,
+    MessageParser,
+    MimeHeaders,
+    PartType,
+};
 
 pub use inbx_pgp::mime::AutocryptHeader;
-pub use pgp::{SecureKind, SecurityInfo};
+pub use pgp::{
+    SecureKind,
+    SecurityInfo,
+};
 
 /// Parsed read-receipt request from a `Disposition-Notification-To:` header.
 #[derive(Debug, Clone)]
@@ -505,7 +519,10 @@ fn extract_pgp_encrypted_ciphertext(raw: &[u8]) -> Option<Vec<u8>> {
     if is_base64 {
         // Strip whitespace from base64 body and decode.
         let b64_clean: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-        use base64::{Engine, engine::general_purpose::STANDARD};
+        use base64::{
+            Engine,
+            engine::general_purpose::STANDARD,
+        };
         STANDARD.decode(b64_clean.as_bytes()).ok()
     } else {
         Some(body.as_bytes().to_vec())

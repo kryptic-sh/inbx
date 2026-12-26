@@ -3,10 +3,17 @@
 //! Lives next to the IMAP/SMTP path so individual accounts can opt in. Uses
 //! the same OAuth2 refresh-token storage as IMAP-side XOAUTH2.
 
-use inbx_config::{Account, AuthMethod, OAuthProvider};
+use inbx_config::{
+    Account,
+    AuthMethod,
+    OAuthProvider,
+};
 use serde::Deserialize;
 
-use crate::{oauth, proxy};
+use crate::{
+    oauth,
+    proxy,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -539,7 +546,10 @@ impl crate::provider::MailProvider for GraphClient {
     ) -> crate::provider::Result<crate::provider::HeaderSnapshot> {
         // NOTE: since_uid is ignored for v1. Graph delta sync via
         // delta_messages/deltaLink (not since_uid) is deferred to M11+1.
-        use std::time::{SystemTime, UNIX_EPOCH};
+        use std::time::{
+            SystemTime,
+            UNIX_EPOCH,
+        };
 
         let folder_id = self
             .resolve_folder_id(folder)

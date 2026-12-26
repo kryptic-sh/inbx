@@ -120,7 +120,10 @@ pub fn build_vcard(email: &str, name: Option<&str>, uid: Option<&str>) -> String
 }
 
 fn rand_uuid() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{
+        SystemTime,
+        UNIX_EPOCH,
+    };
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())

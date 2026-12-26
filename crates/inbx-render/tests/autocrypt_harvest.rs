@@ -1,9 +1,18 @@
 use inbx_pgp::{
     KeySource,
-    inbx_managed::{InbxManagedSource, keygen},
-    mime::{OuterHeaders, autocrypt_header_value},
+    inbx_managed::{
+        InbxManagedSource,
+        keygen,
+    },
+    mime::{
+        OuterHeaders,
+        autocrypt_header_value,
+    },
 };
-use inbx_render::{RemotePolicy, render_message_with_pgp};
+use inbx_render::{
+    RemotePolicy,
+    render_message_with_pgp,
+};
 
 /// Build a message with an Autocrypt: header (using mail-builder + autocrypt_header_value),
 /// render it, assert Rendered.autocrypt is Some and addr matches.

@@ -1,17 +1,56 @@
 use hjkl_editor_tui::spinner;
-use hjkl_form::{Field as FormField, FormMode};
-use inbx_composer::{Composer, Field as ComposerField};
-use inbx_config::theme::{Rgb, Theme};
-use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use hjkl_form::{
+    Field as FormField,
+    FormMode,
+};
+use inbx_composer::{
+    Composer,
+    Field as ComposerField,
+};
+use inbx_config::theme::{
+    Rgb,
+    Theme,
+};
+use ratatui::layout::{
+    Constraint,
+    Direction,
+    Layout,
+    Rect,
+};
+use ratatui::style::{
+    Color,
+    Modifier,
+    Style,
+};
+use ratatui::text::{
+    Line,
+    Span,
+};
+use ratatui::widgets::{
+    Block,
+    Borders,
+    Clear,
+    List,
+    ListItem,
+    Paragraph,
+    Wrap,
+};
 
 use super::ACTIVE_THEME;
 use super::app::{
-    ActivePicker, App, FolderCrudPrompt, Mode, MovePickerMode, Pane, selected_folder_last_sync,
+    ActivePicker,
+    App,
+    FolderCrudPrompt,
+    Mode,
+    MovePickerMode,
+    Pane,
+    selected_folder_last_sync,
 };
-use super::binds::{Action, Category, current_context};
+use super::binds::{
+    Action,
+    Category,
+    current_context,
+};
 
 pub(super) fn draw(f: &mut ratatui::Frame, app: &App) {
     let area = f.area();
@@ -312,7 +351,11 @@ fn draw_preview(f: &mut ratatui::Frame, app: &App, area: Rect) {
 /// bridge (bonsai targets ratatui 0.30, inbx is on 0.29).
 #[cfg(feature = "tree-sitter")]
 fn style_for_capture(capture: &str) -> ratatui::style::Style {
-    use ratatui::style::{Color, Modifier, Style};
+    use ratatui::style::{
+        Color,
+        Modifier,
+        Style,
+    };
     // Dot-fallback: try the longest prefix first.
     let mut s = capture;
     loop {

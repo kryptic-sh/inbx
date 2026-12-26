@@ -1,16 +1,43 @@
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{
+    Engine,
+    engine::general_purpose::STANDARD,
+};
 use inbx_pgp::{
-    ArmoredKey, KeySource,
-    inbx_managed::{InbxManagedSource, keygen},
+    ArmoredKey,
+    KeySource,
+    inbx_managed::{
+        InbxManagedSource,
+        keygen,
+    },
 };
 use pgp::{
     composed::{
-        ArmorOptions, Deserializable, EncryptionCaps, Esk, KeyType, Message,
-        SecretKeyParamsBuilder, SignedPublicKey, SignedSecretKey, SubkeyParamsBuilder,
+        ArmorOptions,
+        Deserializable,
+        EncryptionCaps,
+        Esk,
+        KeyType,
+        Message,
+        SecretKeyParamsBuilder,
+        SignedPublicKey,
+        SignedSecretKey,
+        SubkeyParamsBuilder,
     },
-    packet::{KeyFlags, Signature, SignatureConfig, SignatureType, Subpacket, SubpacketData},
+    packet::{
+        KeyFlags,
+        Signature,
+        SignatureConfig,
+        SignatureType,
+        Subpacket,
+        SubpacketData,
+    },
     ser::Serialize,
-    types::{Duration, KeyDetails, Password, Timestamp},
+    types::{
+        Duration,
+        KeyDetails,
+        Password,
+        Timestamp,
+    },
 };
 
 #[tokio::test]

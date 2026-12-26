@@ -1,13 +1,19 @@
 //! Unix-socket broadcast server for the inbx-sync IPC channel.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::sync::Arc;
 
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixListener;
 use tokio::sync::broadcast;
 
-use crate::{Event, IpcError};
+use crate::{
+    Event,
+    IpcError,
+};
 
 /// Broadcast server bound to `socket_path()`.
 ///
@@ -151,7 +157,10 @@ impl Drop for Server {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{
+        AtomicUsize,
+        Ordering,
+    };
     use std::time::Duration;
 
     use super::*;

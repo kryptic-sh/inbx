@@ -1,11 +1,24 @@
 //! The passphrases of the keys the PGP commands use.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{
+    HashMap,
+    HashSet,
+};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{
+    Context,
+    Result,
+    bail,
+};
 use inbx_pgp::{
-    KeyId, KeySource, KeySourceKind, PgpConfig,
-    inbx_managed::{self, InbxManagedSource},
+    KeyId,
+    KeySource,
+    KeySourceKind,
+    PgpConfig,
+    inbx_managed::{
+        self,
+        InbxManagedSource,
+    },
 };
 
 /// Read a passphrase from the terminal, without echoing it.

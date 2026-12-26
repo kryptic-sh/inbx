@@ -14,7 +14,11 @@
 //! On first run after upgrade the index is absent, so every server href is
 //! treated as "new" — one full multiget, then incremental from there on.
 
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    time::Duration,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

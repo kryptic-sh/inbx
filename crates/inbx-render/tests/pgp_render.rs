@@ -1,9 +1,23 @@
 use inbx_pgp::{
-    ArmoredKey, KeySource, PubkeyLookup, Result as PgpResult,
-    inbx_managed::{InbxManagedSource, keygen},
-    mime::{OuterHeaders, encrypt_pgp_mime, sign_pgp_mime},
+    ArmoredKey,
+    KeySource,
+    PubkeyLookup,
+    Result as PgpResult,
+    inbx_managed::{
+        InbxManagedSource,
+        keygen,
+    },
+    mime::{
+        OuterHeaders,
+        encrypt_pgp_mime,
+        sign_pgp_mime,
+    },
 };
-use inbx_render::{RemotePolicy, render_message, render_message_with_pgp};
+use inbx_render::{
+    RemotePolicy,
+    render_message,
+    render_message_with_pgp,
+};
 
 /// In-test mock that returns a fixed key for one email, None for everything else.
 struct MockLookup {

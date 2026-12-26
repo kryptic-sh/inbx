@@ -5,7 +5,10 @@
 //! MTA already evaluated DKIM/SPF/DMARC the result is in the header it
 //! stamped, and we surface that to the UI as a badge.
 
-use mail_parser::{HeaderValue, MessageParser};
+use mail_parser::{
+    HeaderValue,
+    MessageParser,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AuthVerdict {

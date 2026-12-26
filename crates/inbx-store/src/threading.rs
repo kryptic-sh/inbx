@@ -1,4 +1,8 @@
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use sqlx::{
+    QueryBuilder,
+    Sqlite,
+    SqlitePool,
+};
 
 use crate::Result;
 
@@ -354,7 +358,10 @@ fn is_reply_or_fwd(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use sqlx::sqlite::{
+        SqliteConnectOptions,
+        SqlitePoolOptions,
+    };
 
     #[tokio::test]
     async fn placeholder_batches_link_every_chain_parent() {

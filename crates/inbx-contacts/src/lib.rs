@@ -1,10 +1,16 @@
 pub mod carddav;
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{
+    SystemTime,
+    UNIX_EPOCH,
+};
 
 use mail_parser::MessageParser;
 use sqlx::SqlitePool;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::sqlite::{
+    SqliteConnectOptions,
+    SqlitePoolOptions,
+};
 
 // Re-export so callers can impl the trait without depending on inbx-pgp directly.
 pub use inbx_pgp::PubkeyLookup;
@@ -382,7 +388,10 @@ async fn push_to_carddav(
 /// Derive a stable UID from an email address.
 /// Stable UID → idempotent re-PUTs hit the same resource path on the server.
 fn stable_uid_for(email: &str) -> String {
-    use sha1::{Digest, Sha1};
+    use sha1::{
+        Digest,
+        Sha1,
+    };
     let mut h = Sha1::new();
     h.update(email.to_ascii_lowercase().as_bytes());
     let hex = h.finalize();
@@ -413,7 +422,10 @@ fn unix_now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use sqlx::sqlite::{
+        SqliteConnectOptions,
+        SqlitePoolOptions,
+    };
 
     #[test]
     fn stable_uid_deterministic_and_lowercase_normalized() {

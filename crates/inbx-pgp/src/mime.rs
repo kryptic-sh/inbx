@@ -4,7 +4,12 @@
 //!  - [`sign_pgp_mime`]    — multipart/signed (RFC 3156 §5)
 //!  - [`encrypt_pgp_mime`] — multipart/encrypted (RFC 3156 §6.2 / §6.1)
 
-use crate::{ArmoredKey, KeyId, KeySource, Result};
+use crate::{
+    ArmoredKey,
+    KeyId,
+    KeySource,
+    Result,
+};
 
 /// Headers placed on the outer RFC 5322 envelope that wraps PGP/MIME content.
 #[derive(Debug, Clone)]
@@ -174,7 +179,10 @@ fn normalize_crlf(data: &[u8]) -> Vec<u8> {
 
 /// Produce a stable-enough MIME boundary string.
 fn make_boundary(tag: &str) -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{
+        SystemTime,
+        UNIX_EPOCH,
+    };
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
@@ -244,7 +252,10 @@ pub struct AutocryptHeader {
 ///  - `addr=` is required; `keydata=` is required
 ///  - unknown attributes are silently ignored (forward compatibility)
 pub fn parse_autocrypt_header(value: &str) -> Result<AutocryptHeader> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+    use base64::{
+        Engine,
+        engine::general_purpose::STANDARD,
+    };
     use pgp::composed::Deserializable;
     use pgp::types::KeyDetails;
 
@@ -353,7 +364,10 @@ pub fn autocrypt_header_value(
     armored_pubkey: &str,
     prefer_encrypt_mutual: bool,
 ) -> Result<String> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+    use base64::{
+        Engine,
+        engine::general_purpose::STANDARD,
+    };
     use pgp::composed::Deserializable;
     use std::io::BufReader;
 
@@ -392,7 +406,10 @@ pub fn autocrypt_header_value(
 
 /// Base64-encode binary data with 76-char line wrapping (RFC 2045 MIME style).
 pub(crate) fn b64_wrap(data: &[u8]) -> String {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+    use base64::{
+        Engine,
+        engine::general_purpose::STANDARD,
+    };
     let encoded = STANDARD.encode(data);
     let mut out = String::new();
     for chunk in encoded.as_bytes().chunks(76) {
@@ -412,7 +429,10 @@ mod tests {
     /// and assert the fingerprint matches the original key.
     #[tokio::test]
     async fn autocrypt_value_round_trip() {
-        use base64::{Engine, engine::general_purpose::STANDARD};
+        use base64::{
+            Engine,
+            engine::general_purpose::STANDARD,
+        };
         use pgp::composed::Deserializable;
         use pgp::types::KeyDetails;
 
@@ -514,7 +534,10 @@ mod tests {
     #[test]
     fn parse_autocrypt_missing_addr_errors() {
         // Build a minimal header value with keydata but no addr.
-        use base64::{Engine, engine::general_purpose::STANDARD};
+        use base64::{
+            Engine,
+            engine::general_purpose::STANDARD,
+        };
         let fake_keydata = STANDARD.encode(b"not-real-but-just-testing-attr-parse");
         let value = format!("keydata={fake_keydata}");
         let result = parse_autocrypt_header(&value);

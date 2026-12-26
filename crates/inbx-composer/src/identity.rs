@@ -1,4 +1,7 @@
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize,
+    Serialize,
+};
 
 /// One sender identity. An account may have several (aliases / send-as);
 /// the composer takes one at construction time.

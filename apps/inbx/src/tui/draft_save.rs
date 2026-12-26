@@ -51,7 +51,10 @@ async fn append(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use inbx_composer::{Identity, PgpFlags};
+    use inbx_composer::{
+        Identity,
+        PgpFlags,
+    };
 
     /// An account whose server refuses connections, and a message being
     /// written from it.

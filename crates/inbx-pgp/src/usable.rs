@@ -1,12 +1,28 @@
 //! Which part of a public key a message is encrypted to.
 
 use pgp::{
-    composed::{SignedPublicKey, SignedPublicSubKey},
-    packet::{KeyFlags, Signature, SignatureType, SubpacketData},
-    types::{Duration, KeyDetails, Tag, Timestamp},
+    composed::{
+        SignedPublicKey,
+        SignedPublicSubKey,
+    },
+    packet::{
+        KeyFlags,
+        Signature,
+        SignatureType,
+        SubpacketData,
+    },
+    types::{
+        Duration,
+        KeyDetails,
+        Tag,
+        Timestamp,
+    },
 };
 
-use crate::error::{Error, Result};
+use crate::error::{
+    Error,
+    Result,
+};
 
 /// The newest subkey of `key` that is bound for encryption and neither revoked
 /// nor expired at `now`; `None` for the primary key, when only its own flags

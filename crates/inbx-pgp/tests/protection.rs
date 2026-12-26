@@ -4,17 +4,33 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{
+            AtomicBool,
+            Ordering,
+        },
     },
 };
 
 use inbx_pgp::{
-    Error, KeyDirs, KeyId, KeySource,
-    inbx_managed::{InbxManagedSource, keygen, protect},
+    Error,
+    KeyDirs,
+    KeyId,
+    KeySource,
+    inbx_managed::{
+        InbxManagedSource,
+        keygen,
+        protect,
+    },
 };
 use pgp::{
-    composed::{Deserializable, SignedSecretKey},
-    types::{KeyDetails, Password},
+    composed::{
+        Deserializable,
+        SignedSecretKey,
+    },
+    types::{
+        KeyDetails,
+        Password,
+    },
 };
 
 const PASSPHRASE: &str = "correct horse";

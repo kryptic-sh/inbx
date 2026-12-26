@@ -2,8 +2,19 @@
 
 pub mod caldav;
 
-use icalendar::{Calendar, CalendarComponent, Component, Event, EventLike, Property};
-use mail_parser::{MessageParser, MimeHeaders, PartType};
+use icalendar::{
+    Calendar,
+    CalendarComponent,
+    Component,
+    Event,
+    EventLike,
+    Property,
+};
+use mail_parser::{
+    MessageParser,
+    MimeHeaders,
+    PartType,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -153,7 +164,10 @@ pub fn build_reply(invite: &Invite, response: RsvpResponse, attendee: &str) -> R
 }
 
 fn rand_uid() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{
+        SystemTime,
+        UNIX_EPOCH,
+    };
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())

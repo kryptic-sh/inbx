@@ -1,19 +1,46 @@
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 
 use anyhow::Result;
-use hjkl_clipboard::{Clipboard, MimeType as ClipMime, Selection};
+use hjkl_clipboard::{
+    Clipboard,
+    MimeType as ClipMime,
+    Selection,
+};
 use hjkl_picker::Picker;
-use inbx_composer::{Composer, FocusedEditor, Identity};
-use inbx_config::{Account, Transport};
-use inbx_contacts::{Contact, ContactsStore, PubkeyLookup};
+use inbx_composer::{
+    Composer,
+    FocusedEditor,
+    Identity,
+};
+use inbx_config::{
+    Account,
+    Transport,
+};
+use inbx_contacts::{
+    Contact,
+    ContactsStore,
+    PubkeyLookup,
+};
 use inbx_render::RemotePolicy;
-use inbx_store::{FolderRow, LOCAL_UIDVALIDITY, MessageRow, OutboxRow, Store};
+use inbx_store::{
+    FolderRow,
+    LOCAL_UIDVALIDITY,
+    MessageRow,
+    OutboxRow,
+    Store,
+};
 use ratatui::widgets::ListState;
 
 use super::ACTIVE_THEME;
 use super::render::render_path;
-use super::tasks::{TaskRx, TaskTx};
+use super::tasks::{
+    TaskRx,
+    TaskTx,
+};
 use crate::LOCAL_ONLY;
 
 /// Tracks the leader-key (`<Space>`) prefix state. Reset to `None` after any
@@ -2637,7 +2664,10 @@ fn strip_mailto(s: &str) -> &str {
 fn build_ical_reply_mime(from: &str, to: &str, subject: &str, ics: &[u8]) -> Vec<u8> {
     use mail_builder::MessageBuilder;
     use mail_builder::headers::content_type::ContentType;
-    use mail_builder::mime::{BodyPart, MimePart};
+    use mail_builder::mime::{
+        BodyPart,
+        MimePart,
+    };
 
     let part = MimePart::new(
         ContentType::new("text/calendar")
@@ -2666,7 +2696,10 @@ async fn list_selectable_folders(store: &Store) -> Result<Vec<inbx_store::Folder
 }
 
 fn open_url(url: &str) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
+    use std::process::{
+        Command,
+        Stdio,
+    };
     let primary = Command::new("xdg-open")
         .arg(url)
         .stdin(Stdio::null())

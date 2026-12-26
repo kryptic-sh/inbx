@@ -1,5 +1,8 @@
 use sqlx::SqlitePool;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::sqlite::{
+    SqliteConnectOptions,
+    SqlitePoolOptions,
+};
 
 async fn make_pool() -> SqlitePool {
     let opts = SqliteConnectOptions::new().in_memory(true);

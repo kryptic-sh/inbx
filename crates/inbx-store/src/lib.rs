@@ -1,9 +1,26 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::sync::atomic::{
+    AtomicU64,
+    Ordering,
+};
+use std::time::{
+    SystemTime,
+    UNIX_EPOCH,
+};
 
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{FromRow, SqlitePool};
+use sqlx::sqlite::{
+    SqliteConnectOptions,
+    SqliteJournalMode,
+    SqlitePoolOptions,
+    SqliteSynchronous,
+};
+use sqlx::{
+    FromRow,
+    SqlitePool,
+};
 
 mod threading;
 pub use threading::normalize_subject;
@@ -194,7 +211,10 @@ impl Store {
 
     /// Apply a validated provider snapshot in one SQLite transaction.
     pub async fn apply_snapshot(&self, input: SnapshotInput) -> Result<SnapshotOutput> {
-        use std::collections::{HashMap, HashSet};
+        use std::collections::{
+            HashMap,
+            HashSet,
+        };
 
         let mut provider_ids = HashSet::new();
         let mut message_id_counts = HashMap::new();
@@ -1198,7 +1218,10 @@ mod tests {
     }
 
     async fn make_in_memory_store() -> Store {
-        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+        use sqlx::sqlite::{
+            SqliteConnectOptions,
+            SqlitePoolOptions,
+        };
         let opts = SqliteConnectOptions::new().in_memory(true);
         let pool = SqlitePoolOptions::new()
             .max_connections(1)

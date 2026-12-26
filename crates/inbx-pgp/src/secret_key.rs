@@ -1,17 +1,30 @@
 //! How inbx-managed secret keys are locked and kept on disk.
 
-use std::{io::Write as _, path::Path};
+use std::{
+    io::Write as _,
+    path::Path,
+};
 
 use pgp::{
-    composed::{ArmorOptions, Deserializable, SignedSecretKey},
-    types::{KeyDetails, Password},
+    composed::{
+        ArmorOptions,
+        Deserializable,
+        SignedSecretKey,
+    },
+    types::{
+        KeyDetails,
+        Password,
+    },
 };
 use rand::thread_rng;
 use tempfile::NamedTempFile;
 
 use crate::{
     KeyId,
-    error::{Error, Result},
+    error::{
+        Error,
+        Result,
+    },
 };
 
 /// The keyring service of the passphrases, one entry per fingerprint.

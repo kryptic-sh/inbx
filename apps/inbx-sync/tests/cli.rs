@@ -1,7 +1,10 @@
 //! The completion and man page flags, run through the built binary.
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{
+    Command,
+    Output,
+};
 
 /// Runs `inbx-sync` with its home and XDG directories inside `home`, so what it
 /// creates shows up there. Windows resolves its directories without them.

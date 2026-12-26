@@ -10,9 +10,16 @@ use std::time::Duration;
 
 use pgp::composed::Deserializable as _;
 use pgp::types::KeyDetails as _;
-use sha1::{Digest, Sha1};
+use sha1::{
+    Digest,
+    Sha1,
+};
 
-use crate::{ArmoredKey, Error, Result};
+use crate::{
+    ArmoredKey,
+    Error,
+    Result,
+};
 
 /// A key discovered via WKD.
 #[derive(Debug, Clone)]

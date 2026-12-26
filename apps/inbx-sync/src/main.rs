@@ -6,8 +6,14 @@
 use std::io::Write as _;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result};
-use clap::{CommandFactory, Parser};
+use anyhow::{
+    Context as _,
+    Result,
+};
+use clap::{
+    CommandFactory,
+    Parser,
+};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 

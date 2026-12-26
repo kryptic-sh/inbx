@@ -1,6 +1,12 @@
-use std::sync::{Arc, LazyLock};
+use std::sync::{
+    Arc,
+    LazyLock,
+};
 
-use rustls::{ClientConfig, RootCertStore};
+use rustls::{
+    ClientConfig,
+    RootCertStore,
+};
 
 pub(crate) static CLIENT_CONFIG: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
     // rustls 0.23.48 deprecated the ring provider because it has no post-quantum

@@ -11,12 +11,28 @@
 pub mod identity;
 pub mod templates;
 
-use hjkl_clipboard::{Clipboard, MimeType as ClipMime, Selection};
+use hjkl_clipboard::{
+    Clipboard,
+    MimeType as ClipMime,
+    Selection,
+};
 use hjkl_editor::buffer::View;
-use hjkl_editor::runtime::{DefaultHost, Editor, Options};
-use hjkl_form::{Field as FormField, FieldMeta, Form, TextFieldEditor};
+use hjkl_editor::runtime::{
+    DefaultHost,
+    Editor,
+    Options,
+};
+use hjkl_form::{
+    Field as FormField,
+    FieldMeta,
+    Form,
+    TextFieldEditor,
+};
 use mail_builder::MessageBuilder;
-use mail_parser::{HeaderValue, MessageParser};
+use mail_parser::{
+    HeaderValue,
+    MessageParser,
+};
 
 pub use identity::Identity;
 
@@ -942,7 +958,10 @@ mod tests {
 
     #[test]
     fn body_editor_runs_vim_keys() {
-        use hjkl_editor::runtime::{Input, Key};
+        use hjkl_editor::runtime::{
+            Input,
+            Key,
+        };
         let mut c = Composer::new_blank(id());
         for key in [Key::Char('i'), Key::Char('h'), Key::Char('i')] {
             hjkl_vim::dispatch_input(
@@ -1012,7 +1031,11 @@ mod tests {
     fn attach_from_clipboard_prefers_png() {
         use hjkl_clipboard::backend::mock::MockBackend;
         use hjkl_clipboard::{
-            BackendKind, Capabilities, Clipboard, MimeType as ClipMime, Selection,
+            BackendKind,
+            Capabilities,
+            Clipboard,
+            MimeType as ClipMime,
+            Selection,
         };
 
         let mock = MockBackend::new(BackendKind::Mock, Capabilities::all());
@@ -1047,7 +1070,11 @@ mod tests {
     fn attach_from_clipboard_text_fallback() {
         use hjkl_clipboard::backend::mock::MockBackend;
         use hjkl_clipboard::{
-            BackendKind, Capabilities, Clipboard, MimeType as ClipMime, Selection,
+            BackendKind,
+            Capabilities,
+            Clipboard,
+            MimeType as ClipMime,
+            Selection,
         };
 
         let mock = MockBackend::new(BackendKind::Mock, Capabilities::all());
@@ -1154,8 +1181,14 @@ mod tests {
 
     #[tokio::test]
     async fn to_mime_with_pgp_sign_only_round_trip() {
-        use inbx_pgp::inbx_managed::{InbxManagedSource, keygen};
-        use mail_parser::{MessageParser, MimeHeaders};
+        use inbx_pgp::inbx_managed::{
+            InbxManagedSource,
+            keygen,
+        };
+        use mail_parser::{
+            MessageParser,
+            MimeHeaders,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
@@ -1188,7 +1221,10 @@ mod tests {
     #[tokio::test]
     async fn to_mime_with_autocrypt_header() {
         use inbx_pgp::KeySource;
-        use inbx_pgp::inbx_managed::{InbxManagedSource, keygen};
+        use inbx_pgp::inbx_managed::{
+            InbxManagedSource,
+            keygen,
+        };
         use mail_parser::MessageParser;
 
         let tmp = tempfile::tempdir().unwrap();
@@ -1240,7 +1276,10 @@ mod tests {
     #[tokio::test]
     async fn encrypted_mail_reaches_bcc_without_naming_it() {
         use inbx_pgp::KeySource;
-        use inbx_pgp::inbx_managed::{InbxManagedSource, keygen};
+        use inbx_pgp::inbx_managed::{
+            InbxManagedSource,
+            keygen,
+        };
         use mail_parser::MessageParser;
 
         let tmp = tempfile::tempdir().unwrap();

@@ -7,8 +7,12 @@ mod unix_smoke {
     use std::io::Write;
 
     use inbx_pgp::{
-        ArmoredKey, KeySource,
-        gnupg::{GnuPgSource, which_gpg},
+        ArmoredKey,
+        KeySource,
+        gnupg::{
+            GnuPgSource,
+            which_gpg,
+        },
     };
 
     fn gpg_available() -> bool {

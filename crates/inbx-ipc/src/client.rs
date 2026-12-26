@@ -6,7 +6,10 @@ use tokio::io::AsyncBufReadExt as _;
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
-use crate::{Event, IpcError};
+use crate::{
+    Event,
+    IpcError,
+};
 
 /// Connected IPC client.
 ///

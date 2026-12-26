@@ -3,11 +3,23 @@
 //! Each method invokes the `gpg` binary, relying on gpg-agent for key
 //! material, passphrase prompting, and smartcard access.
 
-use std::{io::Write, path::PathBuf};
+use std::{
+    io::Write,
+    path::PathBuf,
+};
 
 use crate::{
-    ArmoredKey, Ciphertext, KeyId, KeySource, Plaintext, Signature, VerifyResult,
-    error::{Error, Result},
+    ArmoredKey,
+    Ciphertext,
+    KeyId,
+    KeySource,
+    Plaintext,
+    Signature,
+    VerifyResult,
+    error::{
+        Error,
+        Result,
+    },
 };
 
 /// Backend that shells out to the system `gpg` binary.

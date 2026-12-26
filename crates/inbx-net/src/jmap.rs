@@ -8,18 +8,30 @@
 //! provider's own protocol path.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{
+        HashMap,
+        HashSet,
+    },
     pin::Pin,
 };
 
 use bytes::Bytes;
 use futures_util::Stream;
 use futures_util::StreamExt as _;
-use inbx_config::{Account, AuthMethod};
+use inbx_config::{
+    Account,
+    AuthMethod,
+};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{
+    Value,
+    json,
+};
 
-use crate::{oauth, proxy};
+use crate::{
+    oauth,
+    proxy,
+};
 
 /// Wrapper around a chunked SSE response. `next_event` strips the SSE
 /// envelope (`event:` / `data:` / blank-line delimiter) and returns each
@@ -965,7 +977,10 @@ impl crate::provider::MailProvider for JmapClient {
         _since_uid: Option<i64>,
         _limit: u32,
     ) -> crate::provider::Result<crate::provider::HeaderSnapshot> {
-        use std::time::{SystemTime, UNIX_EPOCH};
+        use std::time::{
+            SystemTime,
+            UNIX_EPOCH,
+        };
 
         // Resolve the folder name to a JMAP mailbox id.
         let mailboxes = self
@@ -1702,14 +1717,32 @@ mod tests {
 
     use serde_json::json;
 
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::io::{
+        AsyncReadExt as _,
+        AsyncWriteExt as _,
+    };
     use tokio::net::TcpListener;
 
     use super::{
-        Error, EventStream, JmapAuth, JmapClient, MAX_SSE_RECORD_BYTES, Mailbox, Session,
-        download_url_template, email_blob_id, email_get_batches, email_set_batches,
-        expand_download_url_template, expunge_page_progresses, mailbox_paths, next_query_position,
-        resolve_mailbox, split_mailbox_path, validate_email_mutation, validate_method_responses,
+        Error,
+        EventStream,
+        JmapAuth,
+        JmapClient,
+        MAX_SSE_RECORD_BYTES,
+        Mailbox,
+        Session,
+        download_url_template,
+        email_blob_id,
+        email_get_batches,
+        email_set_batches,
+        expand_download_url_template,
+        expunge_page_progresses,
+        mailbox_paths,
+        next_query_position,
+        resolve_mailbox,
+        split_mailbox_path,
+        validate_email_mutation,
+        validate_method_responses,
         validate_query_page,
     };
 

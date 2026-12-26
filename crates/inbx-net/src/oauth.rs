@@ -6,14 +6,32 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use inbx_config::{AuthMethod, OAuthProvider, ProxyConfig};
+use inbx_config::{
+    AuthMethod,
+    OAuthProvider,
+    ProxyConfig,
+};
 use oauth2::basic::BasicClient;
 use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, RefreshToken, Scope, TokenResponse, TokenUrl,
+    AuthUrl,
+    AuthorizationCode,
+    ClientId,
+    ClientSecret,
+    CsrfToken,
+    PkceCodeChallenge,
+    PkceCodeVerifier,
+    RedirectUrl,
+    RefreshToken,
+    Scope,
+    TokenResponse,
+    TokenUrl,
 };
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{
+    AsyncBufReadExt,
+    AsyncWriteExt,
+    BufReader,
+};
 use tokio::net::TcpListener;
 use url::Url;
 

@@ -54,12 +54,27 @@ fn init_logging(tui: bool) -> Option<tracing_appender::non_blocking::WorkerGuard
     guard
 }
 
-use std::io::{BufRead, Write};
+use std::io::{
+    BufRead,
+    Write,
+};
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
-use clap::{CommandFactory, Parser, Subcommand};
-use inbx_config::{Account, Config, TlsMode};
+use anyhow::{
+    Context,
+    Result,
+    bail,
+};
+use clap::{
+    CommandFactory,
+    Parser,
+    Subcommand,
+};
+use inbx_config::{
+    Account,
+    Config,
+    TlsMode,
+};
 
 /// The long help's closing line, which the man page repeats.
 macro_rules! tui_hint {

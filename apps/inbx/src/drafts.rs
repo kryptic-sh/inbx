@@ -2,10 +2,21 @@
 
 use std::io::IsTerminal as _;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{
+    Context,
+    Result,
+    anyhow,
+    bail,
+};
 use inbx_config::Account;
-use inbx_pgp::{KeySource, KeySourceKind};
-use inbx_render::{RemotePolicy, SecureKind};
+use inbx_pgp::{
+    KeySource,
+    KeySourceKind,
+};
+use inbx_render::{
+    RemotePolicy,
+    SecureKind,
+};
 
 use crate::pgp_keys;
 
@@ -73,8 +84,14 @@ pub(crate) async fn draft_text(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use inbx_composer::{Composer, Identity};
-    use inbx_pgp::inbx_managed::{InbxManagedSource, keygen};
+    use inbx_composer::{
+        Composer,
+        Identity,
+    };
+    use inbx_pgp::inbx_managed::{
+        InbxManagedSource,
+        keygen,
+    };
 
     /// An encrypted draft, and the source that reads it.
     async fn encrypted_draft(dir: &std::path::Path) -> (Vec<u8>, InbxManagedSource) {

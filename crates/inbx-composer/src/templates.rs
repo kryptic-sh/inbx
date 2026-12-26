@@ -10,7 +10,11 @@ use std::path::PathBuf;
 
 use mail_parser::MessageParser;
 
-use crate::{Composer, Field, Identity};
+use crate::{
+    Composer,
+    Field,
+    Identity,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

@@ -6,7 +6,10 @@
 
 use mail_builder::MessageBuilder;
 use mail_builder::headers::content_type::ContentType;
-use mail_builder::mime::{BodyPart, MimePart};
+use mail_builder::mime::{
+    BodyPart,
+    MimePart,
+};
 
 /// All inputs needed to compose a well-formed MDN.
 #[derive(Debug, Clone)]
@@ -144,7 +147,10 @@ pub fn build_mdn(ctx: &MdnContext) -> std::io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_parser::{MessageParser, MimeHeaders};
+    use mail_parser::{
+        MessageParser,
+        MimeHeaders,
+    };
 
     fn sample_ctx() -> MdnContext {
         MdnContext {

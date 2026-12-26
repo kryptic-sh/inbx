@@ -7,27 +7,62 @@
 
 use std::{
     io::BufReader,
-    path::{Path, PathBuf},
+    path::{
+        Path,
+        PathBuf,
+    },
 };
 
 use pgp::{
     composed::{
-        ArmorOptions, Deserializable, DetachedSignature, Esk, Message, MessageBuilder,
+        ArmorOptions,
+        Deserializable,
+        DetachedSignature,
+        Esk,
+        Message,
+        MessageBuilder,
         SignedSecretKey,
     },
-    crypto::{hash::HashAlgorithm, sym::SymmetricKeyAlgorithm},
-    types::{KeyDetails, Password, Timestamp},
+    crypto::{
+        hash::HashAlgorithm,
+        sym::SymmetricKeyAlgorithm,
+    },
+    types::{
+        KeyDetails,
+        Password,
+        Timestamp,
+    },
 };
 use rand::thread_rng;
 
 use crate::{
-    ArmoredKey, Ciphertext, KeyDirs, KeyId, KeySource, Plaintext, Signature, VerifyResult,
-    error::{Error, Result},
-    secret_key::{has_plain_part, is_locked, kept_passphrase, lock, opens, staged},
+    ArmoredKey,
+    Ciphertext,
+    KeyDirs,
+    KeyId,
+    KeySource,
+    Plaintext,
+    Signature,
+    VerifyResult,
+    error::{
+        Error,
+        Result,
+    },
+    secret_key::{
+        has_plain_part,
+        is_locked,
+        kept_passphrase,
+        lock,
+        opens,
+        staged,
+    },
     usable::encryption_key,
 };
 
-pub use crate::secret_key::{protect, remember_passphrase};
+pub use crate::secret_key::{
+    protect,
+    remember_passphrase,
+};
 
 /// Asks the user for the passphrase of the key with this fingerprint.
 type PassphrasePrompt = Box<dyn Fn(&str) -> std::io::Result<String> + Send + Sync>;
@@ -453,7 +488,12 @@ pub async fn keygen(
     email: &str,
     passphrase: Option<&str>,
 ) -> Result<(KeyId, PathBuf)> {
-    use pgp::composed::{EncryptionCaps, KeyType, SecretKeyParamsBuilder, SubkeyParamsBuilder};
+    use pgp::composed::{
+        EncryptionCaps,
+        KeyType,
+        SecretKeyParamsBuilder,
+        SubkeyParamsBuilder,
+    };
     use smallvec::smallvec;
 
     if passphrase == Some("") {

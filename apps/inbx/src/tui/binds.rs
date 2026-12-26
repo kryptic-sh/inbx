@@ -16,9 +16,20 @@
 //! a given context, which is exactly what the help renderer walks.
 
 use anyhow::Result;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
-use super::app::{App, IcalResponse, LeaderState, MovePickerMode, MovePickerState, Pane};
+use super::app::{
+    App,
+    IcalResponse,
+    LeaderState,
+    MovePickerMode,
+    MovePickerState,
+    Pane,
+};
 use super::wizard::AccountWizard;
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -1,10 +1,22 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use crossterm::event::{Event, EventStream};
+use crossterm::event::{
+    Event,
+    EventStream,
+};
 use futures_util::StreamExt;
-use hjkl_splash::{CellKind, Layout, Splash, default_trail_color};
-use ratatui::style::{Color, Modifier, Style};
+use hjkl_splash::{
+    CellKind,
+    Layout,
+    Splash,
+    default_trail_color,
+};
+use ratatui::style::{
+    Color,
+    Modifier,
+    Style,
+};
 use ratatui::text::Span;
 use ratatui::widgets::Clear;
 

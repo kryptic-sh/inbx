@@ -1,4 +1,7 @@
-use inbx_pgp::config::{KeySourceKind, PgpConfig};
+use inbx_pgp::config::{
+    KeySourceKind,
+    PgpConfig,
+};
 
 #[test]
 fn gnupg_roundtrip() {

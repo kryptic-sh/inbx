@@ -1,14 +1,28 @@
 use std::sync::Once;
 
-use inbx_config::{Account, AuthMethod, TlsMode};
+use inbx_config::{
+    Account,
+    AuthMethod,
+    TlsMode,
+};
 
 static SMTP_PROXY_WARN: Once = Once::new();
 use lettre::address::Address as LettreAddress;
 use lettre::address::Envelope;
 use lettre::transport::smtp::AsyncSmtpTransport;
-use lettre::transport::smtp::authentication::{Credentials, Mechanism};
-use lettre::{AsyncTransport, Tokio1Executor};
-use mail_parser::{HeaderValue, MessageParser, MimeHeaders};
+use lettre::transport::smtp::authentication::{
+    Credentials,
+    Mechanism,
+};
+use lettre::{
+    AsyncTransport,
+    Tokio1Executor,
+};
+use mail_parser::{
+    HeaderValue,
+    MessageParser,
+    MimeHeaders,
+};
 
 use crate::oauth;
 
@@ -229,7 +243,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_queued_message_still_reaches_its_bcc_recipient() {
-        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+        use sqlx::sqlite::{
+            SqliteConnectOptions,
+            SqlitePoolOptions,
+        };
 
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
