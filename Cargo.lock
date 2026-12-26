@@ -2848,7 +2848,7 @@ dependencies = [
  "base64 0.23.1",
  "keyring",
  "pgp",
- "rand 0.8.8",
+ "rand 0.10.5",
  "reqwest",
  "serde",
  "sha1",
