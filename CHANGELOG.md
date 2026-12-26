@@ -93,6 +93,17 @@ patch bumps.
   is not encrypted, and `inbx draft save` stores what you give it. Drafts saved
   before stay readable where they are: delete the ones that should not be there,
   from the server's Drafts folder too.
+- **A proxy password could appear in errors and logs** (0.8.0 and older). A
+  password written in `accounts.proxy.url` was quoted when the URL was not
+  usable, and when `config.toml` did not load. Neither error, nor the debug
+  output of `ProxyConfig`, quotes the URL now. A `config.toml` error still gives
+  the line number, but no longer shows the line. IMAP and ManageSieve now refuse
+  a proxy URL with a path, query or fragment: percent-encode `/`, `?` and `#` in
+  a password. **Log files written before may still hold the password**: delete
+  them, and change the password if others could read them. They are in
+  `~/.local/share/inbx/log/` unless `XDG_DATA_HOME` says otherwise (macOS:
+  `~/Library/Application Support/sh.kryptic.inbx/log/`, Windows:
+  `%LOCALAPPDATA%\kryptic\inbx\data\log\`).
 
 ### Added
 
@@ -134,6 +145,9 @@ patch bumps.
   `key_source_for` takes the account's `KeyDirs`, `RecipientKeys::dir` is now
   `dirs`, `Error::AmbiguousKey` names the `places` searched, and `Error` has new
   `PassphraseEmpty` and `PassphraseWrong` variants.
+- **Breaking** (`inbx-net` API): `proxy::build_reqwest_client` returns
+  `proxy::Result`, `proxy::Error` has a new `Http` variant, and `graph::Error`
+  and `jmap::Error` have a new `Proxy` variant.
 
 ## [0.8.0] - 2026-12-23
 

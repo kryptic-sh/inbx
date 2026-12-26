@@ -140,6 +140,8 @@ pub enum Error {
     UnsupportedAuth,
     #[error("oauth: {0}")]
     OAuth(#[from] oauth::Error),
+    #[error("proxy: {0}")]
+    Proxy(#[from] proxy::Error),
 }
 
 /// Either basic auth (app password) or Bearer (OAuth2 access token).

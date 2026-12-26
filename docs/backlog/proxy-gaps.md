@@ -17,5 +17,6 @@ account. Found by reading the code; none was run.
 - **A login written in the proxy URL is ignored.** `ProxyConfig.url`'s doc
   comment shows one, but `connect_via_socks` takes only `username` and the
   keyring.
-- **A proxy password can reach errors and logs.** `ProxyConfig::parse` puts the
-  whole URL, user info included, in its "invalid proxy URL" error.
+- **An IPv6 proxy address probably fails.** `ProxyConfig::parse` takes the host
+  from `Url::host_str`, which keeps the brackets (`[::1]`), and
+  `connect_via_socks` looks that up as it is. Read in the code, not tried.

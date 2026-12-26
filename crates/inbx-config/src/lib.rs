@@ -2,6 +2,7 @@ pub mod autoconfig;
 pub mod theme;
 
 use std::ffi::OsString;
+use std::fmt;
 use std::path::PathBuf;
 
 use inbx_pgp::KeyDirs;
@@ -20,7 +21,7 @@ pub struct ParsedProxy {
     pub remote_dns: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ProxyConfig {
     /// SOCKS5 proxy URL: e.g. `"socks5://127.0.0.1:9050"` (Tor) or
     /// `"socks5h://user:pass@host:1080"`.
@@ -32,22 +33,43 @@ pub struct ProxyConfig {
     pub username: Option<String>,
 }
 
+/// Leaves the URL out: it may carry a password.
+impl fmt::Debug for ProxyConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProxyConfig")
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
+}
+
 impl ProxyConfig {
     /// Parse `self.url` into host, port and scheme flag.  Returns `Err` on
-    /// garbage input.
+    /// garbage input, with an error that does not quote the URL.
     pub fn parse(&self) -> Result<ParsedProxy> {
-        let url = url::Url::parse(&self.url)
-            .map_err(|_| Error::ProxyUrl(format!("invalid proxy URL: {}", self.url)))?;
-        let scheme = url.scheme();
-        let remote_dns = match scheme {
+        let url = url::Url::parse(&self.url).map_err(|e| {
+            Error::ProxyUrl(format!(
+                "accounts.proxy.url does not parse ({e}); \
+                 expected socks5://host:port or socks5h://host:port"
+            ))
+        })?;
+        let remote_dns = match url.scheme() {
             "socks5" => false,
             "socks5h" => true,
-            other => {
-                return Err(Error::ProxyUrl(format!(
-                    "unsupported proxy scheme `{other}`; expected socks5 or socks5h"
-                )));
+            // Not named: in `user:password@host` the user reads as the scheme.
+            _ => {
+                return Err(Error::ProxyUrl(
+                    "accounts.proxy.url: unsupported scheme; expected socks5 or socks5h".into(),
+                ));
             }
         };
+        // Otherwise `user:12/rest@host:1080` reads as host `user`, port 12.
+        if url.query().is_some() || url.fragment().is_some() || !matches!(url.path(), "" | "/") {
+            return Err(Error::ProxyUrl(
+                "accounts.proxy.url takes no path, query or fragment; \
+                 in a password, `/`, `?` and `#` must be percent-encoded"
+                    .into(),
+            ));
+        }
         let host = url
             .host_str()
             .ok_or_else(|| Error::ProxyUrl("proxy URL missing host".into()))?
@@ -234,7 +256,31 @@ pub fn load() -> Result<Config> {
         return Ok(Config::default());
     }
     let raw = std::fs::read_to_string(&path)?;
-    Ok(toml::from_str(&raw)?)
+    parse_config(&raw)
+}
+
+/// Parse `config.toml`. The error gives the line number but not the line, and
+/// leaves out a string found where another type belongs: a proxy URL may carry a
+/// password. An unknown enum value is still shown.
+fn parse_config(raw: &str) -> Result<Config> {
+    toml::from_str(raw).map_err(|mut err: toml::de::Error| {
+        let line = err.span().map(|span| {
+            let newlines = raw.bytes().take(span.start).filter(|&b| b == b'\n');
+            newlines.count() + 1
+        });
+        err.set_input(None);
+        let mut reason = err.to_string().trim_end().to_string();
+        // serde quotes a string it finds where it expects something else. If the
+        // end of the quote is not found, the rest is dropped on purpose.
+        if let Some((kind, quoted)) = reason.split_once("string \"") {
+            let rest = quoted.rsplit_once("\", ").map_or("", |(_, rest)| rest);
+            reason = format!("{kind}string, {rest}");
+        }
+        if let Some(line) = line {
+            reason = format!("line {line}: {reason}");
+        }
+        Error::Toml(serde::de::Error::custom(reason))
+    })
 }
 
 pub fn save(cfg: &Config) -> Result<()> {
@@ -307,6 +353,31 @@ mod tests {
         assert_eq!(shared_pgp_dir(Some(OsString::new())), None);
         let dir = shared_pgp_dir(Some("home".into())).unwrap();
         assert!(dir.starts_with("home") && dir.ends_with("inbx/pgp"));
+    }
+
+    #[test]
+    fn a_config_error_does_not_quote_the_proxy_url() {
+        let account = r#"
+[[accounts]]
+name = "x"
+email = "x@x.com"
+imap_host = "imap.x.com"
+smtp_host = "smtp.x.com"
+username = "x"
+"#;
+        for proxy in [
+            // Not a table.
+            r#"proxy = "socks5://alice:hunter2@localhost:1080""#,
+            // Not TOML.
+            r#"proxy.url = "socks5://alice:hunter2@localhost:1080"#,
+            // No `url`.
+            r#"proxy = { uri = "socks5://alice:hunter2@localhost:1080" }"#,
+        ] {
+            let err = parse_config(&format!("{account}{proxy}\n")).unwrap_err();
+            let text = format!("{err} {err:?}");
+            assert!(!text.contains("hunter2"), "{text}");
+            assert!(text.contains("line 8"), "{text}");
+        }
     }
 
     #[test]

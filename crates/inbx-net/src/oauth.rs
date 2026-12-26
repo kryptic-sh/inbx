@@ -4,6 +4,7 @@
 //! and derive a fresh access token on every connection. Access tokens are
 //! short-lived and never written to disk.
 
+use crate::proxy;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use inbx_config::{
@@ -136,7 +137,8 @@ fn http_client(proxy: Option<&ProxyConfig>) -> Result<reqwest::Client> {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30));
     if let Some(p) = proxy {
-        builder = builder.proxy(reqwest::Proxy::all(&p.url)?);
+        let p = proxy::reqwest_proxy(p).map_err(|e| Error::Config(e.to_string()))?;
+        builder = builder.proxy(p);
     }
     Ok(builder.build()?)
 }

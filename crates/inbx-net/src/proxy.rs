@@ -24,6 +24,8 @@ pub enum Error {
     Keyring(#[from] keyring::Error),
     #[error("proxy url: {0}")]
     Url(String),
+    #[error("http client: {0}")]
+    Http(#[from] reqwest::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -74,6 +76,18 @@ pub async fn connect(
     }
 }
 
+/// The `reqwest` proxy for `proxy`. reqwest's own error can quote the URL,
+/// password included, so it is not passed on.
+pub(crate) fn reqwest_proxy(proxy: &ProxyConfig) -> Result<reqwest::Proxy> {
+    reqwest::Proxy::all(&proxy.url).map_err(|_| {
+        Error::Url(
+            "accounts.proxy.url does not parse; \
+             expected socks5://host:port or socks5h://host:port"
+                .into(),
+        )
+    })
+}
+
 /// Build a `reqwest::Client` wired to the given proxy (when set).
 ///
 /// All three reqwest-based backends (Graph, JMAP, OAuth) call this so the
@@ -81,11 +95,11 @@ pub async fn connect(
 pub fn build_reqwest_client(
     proxy: Option<&ProxyConfig>,
     timeout_secs: u64,
-) -> reqwest::Result<reqwest::Client> {
+) -> Result<reqwest::Client> {
     let mut builder =
         reqwest::Client::builder().timeout(std::time::Duration::from_secs(timeout_secs));
     if let Some(p) = proxy {
-        builder = builder.proxy(reqwest::Proxy::all(&p.url)?);
+        builder = builder.proxy(reqwest_proxy(p)?);
     }
-    builder.build()
+    Ok(builder.build()?)
 }

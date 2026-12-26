@@ -25,6 +25,8 @@ pub enum Error {
     Config(#[from] inbx_config::Error),
     #[error("oauth: {0}")]
     OAuth(#[from] oauth::Error),
+    #[error("proxy: {0}")]
+    Proxy(#[from] proxy::Error),
     #[error("graph: account is not Microsoft OAuth2")]
     NotMicrosoft,
     #[error("graph: api error {status}: {body}")]
