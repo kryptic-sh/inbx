@@ -57,7 +57,7 @@ happens only on `v*` tags.
   `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `ci`, `build`.
   Scope optional.
 - Run before pushing:
-  - `cargo fmt --all`
+  - `cargo fmtv`
   - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
   - `cargo test --workspace --all-features`
 

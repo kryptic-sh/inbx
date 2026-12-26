@@ -3,7 +3,7 @@
 2026-12-22
 
 - **`rustfmt.toml` says `edition = "2021"`, the workspace is edition 2024.**
-  `cargo fmt` passes the crate's own edition, so CI formats as 2024, but an
+  `cargo fmtv` passes the crate's own edition, so CI formats as 2024, but an
   editor or a bare `rustfmt` that reads the file formats by 2021's rules. Drop
   the line. hjkl has the same.
 - **Migration checksums may depend on line endings (unverified).** There is no
