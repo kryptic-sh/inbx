@@ -1,4 +1,4 @@
-# 01 — Refactor: files, functions, names and idiom
+# Refactor: files, functions, names and idiom
 
 ## Status
 

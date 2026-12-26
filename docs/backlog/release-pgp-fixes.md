@@ -5,7 +5,7 @@
 The PGP key fixes (`bf1fd84` to `b79afbf`) are on `main` and not in v0.8.0,
 which writes secret keys without a passphrase
 ([threat model](../threat-model.md#8-a-secret-key-that-was-on-disk-in-plain-text)).
-The [refactor plan](../plan/01-refactor.md) starts after the release.
+The [refactor plan](../plan/refactor.md) starts after the release.
 
 The options:
 
