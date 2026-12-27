@@ -104,6 +104,9 @@ patch bumps.
   `~/.local/share/inbx/log/` unless `XDG_DATA_HOME` says otherwise (macOS:
   `~/Library/Application Support/sh.kryptic.inbx/log/`, Windows:
   `%LOCALAPPDATA%\kryptic\inbx\data\log\`).
+- Another program on the same machine could make a desktop notification fail on
+  Linux (0.8.0 and older): `zbus`, which sends them, is updated to 6.9.0
+  (RUSTSEC-2026-0724).
 
 ### Added
 
